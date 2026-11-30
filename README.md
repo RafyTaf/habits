@@ -1,19 +1,7 @@
 # Habits
 
-A weekday habit tracker you can save to your iPhone Home Screen like an app.
+A daily habit tracker you can save to an iPhone Home Screen.
 
-## Add to Home Screen (iPhone)
+Open https://rafytaf.github.io/habits/ in **Safari**, tap **Share**, then **Add to Home Screen**.
 
-1. Open this site in **Safari** (not Chrome or the in-app browser):
-   https://rafytaf.github.io/habits/
-2. Tap the **Share** button (the square with an up arrow).
-3. Scroll down and tap **Add to Home Screen**.
-4. Make sure the name is **Habits**, then tap **Add**.
-
-The icon appears on your Home Screen. Opening it launches Habits full-screen, and your check-offs stay saved on this phone.
-
-## Notes
-
-- Weekdays (Mon–Fri) are tracked. Weekends pause tracking and do not break streaks.
-- Use **Edit** to add, rename, reorder, or delete routines and activities.
-- Active streaks use an orange-red fire. A streak of zero uses an icy blue snowflake.
+This is the bare-minimums version (Gym, Cook, Hygiene, Steps, Pray). The earlier full app is saved on the `backup/full-app-v1` branch and the `full-app-v1-2026-11-29` tag.

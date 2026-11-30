@@ -1,4 +1,4 @@
-const CACHE = "habits-v2";
+const CACHE = "habits-v3";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,7 +6,8 @@ const ASSETS = [
   "./manifest.webmanifest",
   "./apple-touch-icon.png",
   "./icon-192.png",
-  "./icon-512.png"
+  "./icon-512.png",
+  "./tasks.json"
 ];
 
 self.addEventListener("install", (event) => {

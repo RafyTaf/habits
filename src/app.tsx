@@ -1,1526 +1,925 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 
 /* =====================================================================
-   DEFAULT CONTENT. This is only the starting point: once the app has run,
-   edits made inside the app (Edit button) are saved on the device and win
-   over this list. "Reset layout" in Edit mode restores exactly this list.
-   Structure: segments -> routines -> activities. Ids must stay unique.
+   Bare-minimums Habits app (v2).
+   Uses NEW localStorage keys so the full-app v1 data stays untouched.
+   Do not reuse raphael-weekday-habits-v1 / config-v2 / migration-v3.
    ===================================================================== */
-interface Activity {
-  id: string;
-  label: string;
-  note?: string;
-}
-interface Routine {
-  id: string;
-  name: string;
-  hint?: string;
-  draft?: boolean;
-  activities: Activity[];
-}
-interface Segment {
-  id: string;
-  name: string;
-  subtitle: string;
-  color: string;
-  note?: string;
-  routines: Routine[];
-}
 
-const DEFAULT_SEGMENTS: Segment[] = [
-  {
-    id: "in1",
-    name: "In Segment #1",
-    subtitle: "Wake up until the Out segment",
-    color: "#2F6FED",
-    routines: [
-      {
-        id: "morning",
-        name: "Morning Routine",
-        hint: "Locked in. Phone stays in the bedroom until 9:30.",
-        activities: [
-          { id: "pee", label: "Pee" },
-          { id: "teeth-am", label: "Brush teeth" },
-          { id: "balcony", label: "Open balcony for Hazel", note: "Feed her if needed" },
-          { id: "pray", label: "Pray" },
-          { id: "breakfast", label: "Breakfast", note: "Planned meal or a protein bar" },
-          { id: "stocks", label: "Mark stock zones on iPad", note: "Phone stays in the bedroom" },
-          { id: "manga", label: "Berserk manga or an enjoyable non-gaming activity" },
-          { id: "catchup-1", label: "9:30 work catch-up", note: "Phone is earned back" },
-        ],
-      },
-      {
-        id: "late-morning",
-        name: "Late Morning",
-        hint: "9:30 to about 12",
-        draft: true,
-        activities: [
-          { id: "work-caught-up", label: "Work caught up" },
-          { id: "real-swap", label: "Swap a scroll for something real", note: "Manga, golf chipping, Lego. Off the phone." },
-          { id: "lunch", label: "Cook and eat planned lunch", note: "Log macros" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "out",
-    name: "Out Segment",
-    subtitle: "The sweat block, before Jordan gets home",
-    color: "#E8590C",
-    routines: [
-      {
-        id: "get-moving",
-        name: "Get Moving",
-        hint: "Afternoon, before about 5",
-        draft: true,
-        activities: [
-          { id: "walk", label: "Hazel walk", note: "Steps" },
-          { id: "gym", label: "Gym" },
-          { id: "shower", label: "Shower" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "in2",
-    name: "In Segment #2",
-    subtitle: "Evening",
-    color: "#7048E8",
-    note: "6 PM: cart unlocks",
-    routines: [
-      {
-        id: "evening",
-        name: "Evening",
-        hint: "6 PM: cart unlocks",
-        draft: true,
-        activities: [
-          { id: "dinner", label: "Cook planned dinner", note: "Log macros" },
-          { id: "family", label: "Family time", note: "Call or text Mom, Papa, or Dad" },
-          { id: "teeth-pm", label: "Brush teeth before bed" },
-        ],
-      },
-    ],
-  },
+const KEY_DAYS = "habits-v2-days";
+const KEY_HERO = "habits-v2-hero";
+const KEY_TASKS = "habits-v2-tasks";
+const TRACKING_START = "2026-11-30";
+
+type HabitId = "gym" | "cook" | "hygiene" | "steps" | "pray";
+type CookKey = "breakfast" | "lunch" | "dinner";
+type DayLog = {
+  gym: boolean;
+  steps: boolean;
+  pray: boolean;
+  cook: Record<CookKey, boolean>;
+  hygiene: { shower: boolean; brushAm: boolean; brushPm: boolean };
+};
+type TaskItem = { id: string; label: string; done: boolean; source: "steve" | "local" };
+type DayMap = Record<string, DayLog>;
+type TaskMap = Record<string, TaskItem[]>;
+type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | null;
+
+const HABIT_ORDER: HabitId[] = ["gym", "cook", "hygiene", "steps", "pray"];
+
+const COLORS: Record<HabitId, { accent: string; soft: string; deep: string }> = {
+  gym: { accent: "#3DCF7A", soft: "rgba(61,207,122,.18)", deep: "#1B8A4A" },
+  cook: { accent: "#E8A03D", soft: "rgba(232,160,61,.18)", deep: "#A66B14" },
+  hygiene: { accent: "#3DB8C8", soft: "rgba(61,184,200,.18)", deep: "#1A7A88" },
+  steps: { accent: "#8B84F0", soft: "rgba(139,132,240,.18)", deep: "#534BC0" },
+  pray: { accent: "#D4B15A", soft: "rgba(212,177,90,.20)", deep: "#8A6E22" },
+};
+
+const LABELS: Record<HabitId, string> = {
+  gym: "Gym",
+  cook: "Cook",
+  hygiene: "Hygiene",
+  steps: "Steps",
+  pray: "Pray",
+};
+
+const COOK_ITEMS: { key: CookKey; label: string }[] = [
+  { key: "breakfast", label: "Breakfast" },
+  { key: "lunch", label: "Lunch" },
+  { key: "dinner", label: "Dinner" },
 ];
-/* ===================== end of default content ===================== */
 
-const KEY_LOG = "raphael-weekday-habits-v1";
-const KEY_CONFIG = "raphael-weekday-habits-config-v2";
-const KEY_MIGRATION = "raphael-weekday-habits-migration-v3";
-const TRACKING_START_DATE = "2026-11-29";
-const ACCENT = "#2F6FED";
-const PERFECT = "#12B886";
-const FIRE = "#FF4A12";
-const ICE = "#6EC8F5";
-const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-
-type Log = Record<string, string[]>;
-type View = { seg: string | null; routine: string | null };
-
-type Theme = {
-  kind: "light" | "dark";
-  bg: { base: string; subtle: string; elevated: string };
-  text: { primary: string; secondary: string; tertiary: string; onColor: string; onPrimary: string; accent: string };
-  fill: { primary: string; secondary: string };
-  border: { default: string; strong: string };
-  font: { family: string };
-};
-
-const LIGHT: Theme = {
-  kind: "light",
-  bg: { base: "#F3F3F5", subtle: "#EBEBED", elevated: "#FFFFFF" },
-  text: { primary: "#111113", secondary: "#5C5C66", tertiary: "#8B8B94", onColor: "#FFFFFF", onPrimary: "#FFFFFF", accent: ACCENT },
-  fill: { primary: "#111113", secondary: "#E4E4E8" },
-  border: { default: "#D4D4DA", strong: "#8B8B94" },
-  font: { family: FONT },
-};
-
-const DARK: Theme = {
-  kind: "dark",
-  bg: { base: "#0E0E10", subtle: "#161618", elevated: "#1C1C1F" },
-  text: { primary: "#F4F4F5", secondary: "#A1A1AA", tertiary: "#71717A", onColor: "#FFFFFF", onPrimary: "#111113", accent: ACCENT },
-  fill: { primary: "#F4F4F5", secondary: "#1C1C1F" },
-  border: { default: "#2E2E33", strong: "#8B8B94" },
-  font: { family: FONT },
-};
-
-function getTheme(): Theme {
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? DARK : LIGHT;
+function emptyDay(): DayLog {
+  return {
+    gym: false,
+    steps: false,
+    pray: false,
+    cook: { breakfast: false, lunch: false, dinner: false },
+    hygiene: { shower: false, brushAm: false, brushPm: false },
+  };
 }
 
-function useTheme(): Theme {
-  const [theme, setTheme] = useState<Theme>(getTheme);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = (): void => setTheme(getTheme());
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-  return theme;
-}
-
-/* ---------- storage that never throws ---------- */
-const mem: Record<string, string> = {};
-function readStore(key: string): string | null {
-  try {
-    const v = localStorage.getItem(key);
-    if (v !== null) return v;
-  } catch {
-    /* blocked: fall through to memory */
-  }
-  return mem[key] === undefined ? null : mem[key];
-}
-function writeStore(key: string, value: string): boolean {
-  mem[key] = value;
-  try {
-    localStorage.setItem(key, value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function cloneDefaults(): Segment[] {
-  return JSON.parse(JSON.stringify(DEFAULT_SEGMENTS)) as Segment[];
-}
-function migrateLog(log: Log): Log {
-  const next: Log = {};
-  Object.keys(log).forEach((k: string) => {
-    if (k >= TRACKING_START_DATE) next[k] = log[k];
-  });
-  return next;
-}
-function loadLog(): Log {
-  try {
-    const raw = readStore(KEY_LOG);
-    if (raw) {
-      const p = JSON.parse(raw) as Log;
-      if (p && typeof p === "object") {
-        const cleaned = migrateLog(p);
-        const already = readStore(KEY_MIGRATION) === TRACKING_START_DATE;
-        const dropped = Object.keys(cleaned).length !== Object.keys(p).length;
-        if (!already || dropped) {
-          writeStore(KEY_LOG, JSON.stringify(cleaned));
-          writeStore(KEY_MIGRATION, TRACKING_START_DATE);
-        }
-        return cleaned;
-      }
-    }
-  } catch {
-    /* corrupt value: start fresh */
-  }
-  writeStore(KEY_MIGRATION, TRACKING_START_DATE);
-  return {};
-}
-function loadConfig(): Segment[] {
-  try {
-    const raw = readStore(KEY_CONFIG);
-    if (raw) {
-      const p = JSON.parse(raw) as Segment[];
-      if (Array.isArray(p) && p.length > 0 && p.every((s: Segment) => s && Array.isArray(s.routines))) return p;
-    }
-  } catch {
-    /* corrupt value: use defaults */
-  }
-  return cloneDefaults();
-}
-
-/* ---------- dates (weekdays only) ---------- */
 const pad = (n: number): string => String(n).padStart(2, "0");
 function keyOf(d: Date): string {
   return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 }
-function parseKey(k: string): Date {
-  const p = k.split("-");
-  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+function msUntilMidnight(from: Date): number {
+  const next = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+  return next.getTime() - from.getTime();
 }
-function addDays(d: Date, n: number): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+function slug(s: string): string {
+  return s.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").slice(0, 60);
 }
-function isWeekday(d: Date): boolean {
-  const g = d.getDay();
-  return g > 0 && g < 6;
-}
-function prevWeekday(d: Date): Date {
-  let x = addDays(d, -1);
-  while (!isWeekday(x)) x = addDays(x, -1);
-  return x;
-}
-function lastWeekdayOnOrBefore(d: Date): Date {
-  let x = d;
-  while (!isWeekday(x)) x = addDays(x, -1);
-  return x;
-}
-function weekDays(today: Date): Date[] {
-  const dow = today.getDay();
-  const mon = addDays(today, dow === 0 ? -6 : 1 - dow);
-  return [0, 1, 2, 3, 4].map((i: number) => addDays(mon, i));
-}
-const DOW = ["S", "M", "T", "W", "T", "F", "S"];
-const DOW3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-/* ---------- streak maths ---------- */
-function currentRun(has: (d: Date) => boolean, today: Date): number {
-  let cur = lastWeekdayOnOrBefore(today);
-  if (keyOf(cur) < TRACKING_START_DATE) return 0;
-  if (isWeekday(today) && !has(cur)) {
-    cur = prevWeekday(cur);
-    if (keyOf(cur) < TRACKING_START_DATE) return 0;
-  }
-  let n = 0;
-  while (keyOf(cur) >= TRACKING_START_DATE && has(cur) && n < 4000) {
-    n += 1;
-    cur = prevWeekday(cur);
-  }
-  return n;
-}
-function bestRun(has: (d: Date) => boolean, log: Log, today: Date): number {
-  const endKey = keyOf(lastWeekdayOnOrBefore(today));
-  if (endKey < TRACKING_START_DATE) return 0;
-  const todayKey = keyOf(today);
-  let d = parseKey(TRACKING_START_DATE);
-  let best = 0;
-  let run = 0;
-  let guard = 0;
-  while (keyOf(d) <= endKey && guard < 4000) {
-    if (isWeekday(d)) {
-      if (has(d)) {
-        run += 1;
-        if (run > best) best = run;
-      } else if (keyOf(d) !== todayKey) {
-        run = 0;
-      }
-    }
-    d = addDays(d, 1);
-    guard += 1;
-  }
-  return best;
-}
-function displayDay(today: Date): Date {
-  if (isWeekday(today) && keyOf(today) >= TRACKING_START_DATE) return today;
-  const prev = lastWeekdayOnOrBefore(today);
-  if (keyOf(prev) >= TRACKING_START_DATE) return prev;
-  return today;
-}
-function isUntracked(k: string, todayKey: string): boolean {
-  return k > todayKey || k < TRACKING_START_DATE;
-}
-
 function newId(): string {
-  return "x" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+  return "t" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
 }
-function moveItem<T>(arr: T[], i: number, dir: number): T[] {
-  const j = i + dir;
-  if (j < 0 || j >= arr.length) return arr;
-  const next = arr.slice();
-  const t = next[i];
-  next[i] = next[j];
-  next[j] = t;
-  return next;
+
+function cookDone(d: DayLog): number {
+  return COOK_ITEMS.filter((i) => d.cook[i.key]).length;
 }
-function buzz(): void {
+function hygDone(d: DayLog): number {
+  return (d.hygiene.shower ? 1 : 0) + (d.hygiene.brushAm ? 1 : 0) + (d.hygiene.brushPm ? 1 : 0);
+}
+function isHabitDone(id: HabitId, d: DayLog): boolean {
+  if (id === "gym") return d.gym;
+  if (id === "steps") return d.steps;
+  if (id === "pray") return d.pray;
+  if (id === "cook") return cookDone(d) === 3;
+  return hygDone(d) === 3;
+}
+function habitProgress(id: HabitId, d: DayLog): { done: number; total: number } | null {
+  if (id === "cook") return { done: cookDone(d), total: 3 };
+  if (id === "hygiene") return { done: hygDone(d), total: 3 };
+  return null;
+}
+
+function readJson<T>(key: string, fallback: T): T {
   try {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(8);
+    const raw = localStorage.getItem(key);
+    if (raw) return JSON.parse(raw) as T;
+  } catch {
+    /* ignore */
+  }
+  return fallback;
+}
+function writeJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* ignore */
+  }
+}
+
+function buzz(ms = 10): void {
+  try {
+    if ("vibrate" in navigator) navigator.vibrate(ms);
   } catch {
     /* not supported */
   }
 }
 
-/* ---------- styles ---------- */
 const CSS = `
-.hb-root { min-height: 100vh; min-height: 100dvh; box-sizing: border-box; -webkit-text-size-adjust: 100%; touch-action: manipulation; }
-.hb-root button { font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; touch-action: manipulation; outline: none; }
-.hb-root input { font-family: inherit; -webkit-appearance: none; appearance: none; }
-.hb-spring { transition: transform 360ms cubic-bezier(.34,1.56,.64,1), box-shadow 240ms ease, background-color 600ms ease, border-color 600ms ease, color 400ms ease, opacity 200ms ease; }
-.hb-spring:active { transform: scale(.96); }
-.hb-root button:focus-visible, .hb-root input:focus-visible { box-shadow: 0 0 0 3px rgba(80,120,255,.55); }
-@media (hover: hover) {
-  .hb-lift:hover { transform: translateY(-2px) scale(1.012); box-shadow: 0 12px 26px rgba(0,0,0,.16); }
-  .hb-lift:active { transform: scale(.96); }
-  .hb-crumb:hover { text-decoration: underline; }
+:root {
+  --bg: #0B0C0E;
+  --bg-elev: #121417;
+  --card: #181B20;
+  --card-2: #1E2228;
+  --line: rgba(255,255,255,.08);
+  --line-strong: rgba(255,255,255,.14);
+  --text: #F4F4F5;
+  --text-2: #9A9AA3;
+  --text-3: #6E6E76;
+  --red: #FF453A;
+  --shadow: 0 18px 40px rgba(0,0,0,.38);
+  --radius-xl: 28px;
+  --radius-lg: 22px;
+  --ease: cubic-bezier(.22,.9,.28,1);
+  --spring: cubic-bezier(.34,1.4,.64,1);
 }
-.hb-root button[disabled] { cursor: default; }
-.hb-fade { animation: hbFade 380ms cubic-bezier(.2,.9,.3,1) both; }
-.hb-pop { animation: hbPop 560ms cubic-bezier(.2,.9,.3,1.3) both; }
-.hb-sheet { animation: hbSheet 360ms cubic-bezier(.2,.9,.3,1.1) both; }
-.hb-backdrop { animation: hbBackdrop 240ms ease both; }
-.hb-toast { animation: hbToast 360ms cubic-bezier(.34,1.56,.64,1) both; }
-.hb-check path { stroke-dasharray: 26; stroke-dashoffset: 26; animation: hbDraw 340ms ease-out 40ms forwards; }
-.hb-bar { transition: width 600ms cubic-bezier(.2,.9,.3,1.1), background-color 500ms ease; }
-.hb-ringarc { transition: stroke-dashoffset 800ms cubic-bezier(.2,.9,.3,1.05), stroke 500ms ease; }
-.hb-glow { animation: hbGlow 2.4s ease-in-out infinite; }
-.hb-flame { transition: fill 400ms ease, transform 300ms ease; }
-.hb-confetti { position: fixed; top: -14px; width: 9px; height: 15px; border-radius: 2px; pointer-events: none; animation-name: hbFall; animation-timing-function: cubic-bezier(.3,.6,.5,1); animation-fill-mode: forwards; }
-@keyframes hbFade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes hbPop { 0% { transform: scale(.95); } 55% { transform: scale(1.035); } 100% { transform: scale(1); } }
-@keyframes hbSheet { from { transform: translateY(100%); } to { transform: none; } }
-@keyframes hbBackdrop { from { opacity: 0; } to { opacity: 1; } }
-@keyframes hbToast { from { opacity: 0; transform: translateY(24px) scale(.96); } to { opacity: 1; transform: none; } }
-@keyframes hbDraw { to { stroke-dashoffset: 0; } }
-@keyframes hbGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(18,184,134,.0), 0 0 22px 2px rgba(18,184,134,.28); } 50% { box-shadow: 0 0 0 0 rgba(18,184,134,.0), 0 0 34px 6px rgba(18,184,134,.45); } }
-@keyframes hbFall { 0% { transform: translate3d(0,0,0) rotate(0deg); opacity: 1; } 85% { opacity: 1; } 100% { transform: translate3d(var(--dx), 108vh, 0) rotate(var(--rot)); opacity: 0; } }
+* { box-sizing: border-box; }
+html, body, #root {
+  margin: 0; padding: 0;
+  min-height: 100%; min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  color-scheme: dark;
+  overflow-x: hidden;
+}
+body { overscroll-behavior: none; }
+button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; -webkit-touch-callout: none; user-select: none; }
+input { font-family: inherit; font-size: 16px; }
+
+.app {
+  min-height: 100dvh;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 18px);
+  padding-left: calc(env(safe-area-inset-left, 0px) + 20px);
+  padding-right: calc(env(safe-area-inset-right, 0px) + 20px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 118px);
+  max-width: 430px;
+  margin: 0 auto;
+  position: relative;
+}
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.kicker {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 0 0 4px;
+}
+.title {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+.date {
+  margin: 6px 0 0;
+  font-size: 16px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.icon-btn {
+  width: 44px; height: 44px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 220ms var(--spring), background 200ms var(--ease);
+}
+.icon-btn:active { transform: scale(.92); background: var(--card-2); }
+
+.hero, .tile, .row, .chip, .fab, .add-btn, .icon-btn, .sheet-close {
+  transition: transform 280ms var(--spring), box-shadow 220ms var(--ease), background 280ms var(--ease), border-color 280ms var(--ease);
+}
+.pressable:active { transform: scale(.96); }
+
+.hero {
+  position: relative;
+  width: 100%;
+  min-height: 200px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 22px 22px 20px;
+  text-align: left;
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0,0,0,.22);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+.hero.done { border-color: transparent; }
+.hero-glow {
+  position: absolute; inset: -40% -20% auto auto;
+  width: 240px; height: 240px; border-radius: 50%;
+  filter: blur(40px); opacity: .35; pointer-events: none;
+  transition: opacity 400ms var(--ease);
+}
+.hero.done .hero-glow { opacity: .55; }
+.hero-top { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.hero-well {
+  width: 56px; height: 56px; border-radius: 18px;
+  display: flex; align-items: center; justify-content: center;
+}
+.focus {
+  font-size: 12px; font-weight: 600; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--text-2);
+  margin: 0 0 6px;
+}
+.hero-name { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.03em; line-height: 1.05; }
+.hero-sub { margin: 6px 0 0; font-size: 15px; color: var(--text-2); font-weight: 500; }
+.bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+.bar > span { display: block; height: 100%; border-radius: 99px; transition: width 500ms var(--ease); }
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+.tile {
+  position: relative;
+  min-height: 176px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 16px;
+  text-align: left;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 8px 20px rgba(0,0,0,.16);
+}
+.tile.done { border-color: transparent; }
+.tile-well {
+  width: 40px; height: 40px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+}
+.tile-name { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
+.tile-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.prog {
+  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.check {
+  width: 28px; height: 28px; border-radius: 99px;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.check.pop { animation: pop 420ms var(--spring); }
+@keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
+.fab-space { height: 0; }
+.fab {
+  position: fixed;
+  right: calc(env(safe-area-inset-right, 0px) + 20px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+  width: 56px; height: 56px;
+  border-radius: 20px;
+  background: #F4F4F5;
+  color: #111;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 10px 28px rgba(0,0,0,.4);
+  z-index: 30;
+}
+.fab:active { transform: scale(.92); }
+.badge {
+  position: absolute; top: -5px; right: -5px;
+  min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: 99px; background: var(--red); color: #fff;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid var(--bg);
+}
+
+.backdrop {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(0,0,0,.52);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  animation: fade .24s var(--ease);
+}
+.backdrop.nested { background: rgba(0,0,0,.25); }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  max-width: 430px; margin: 0 auto;
+  background: #16181C;
+  border: 1px solid var(--line);
+  border-bottom: none;
+  border-radius: 28px 28px 0 0;
+  padding: 10px 20px calc(env(safe-area-inset-bottom, 0px) + 20px);
+  z-index: 41;
+  box-shadow: 0 -16px 50px rgba(0,0,0,.45);
+  animation: up 380ms var(--spring);
+  max-height: min(86dvh, 720px);
+  display: flex; flex-direction: column;
+}
+.sheet.nested { z-index: 43; }
+@keyframes up { from { transform: translateY(110%); } to { transform: none; } }
+.handle { width: 40px; height: 5px; border-radius: 99px; background: rgba(255,255,255,.22); margin: 0 auto 14px; flex-shrink: 0; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.sheet-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+.sheet-close {
+  min-width: 44px; height: 36px; padding: 0 12px;
+  border-radius: 12px; background: var(--card-2); color: var(--text-2);
+  font-size: 15px; font-weight: 600;
+}
+.sheet-close:active { transform: scale(.95); }
+.rows { display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.row {
+  width: 100%;
+  min-height: 64px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 12px 14px;
+  display: flex; align-items: center; gap: 14px;
+  text-align: left;
+}
+.row:active { transform: scale(.98); }
+.row.done { background: var(--card-2); }
+.row-label { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; }
+.row-note { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--text-3); }
+.chev { color: var(--text-3); }
+
+.composer { display: flex; gap: 8px; margin-top: 14px; }
+.composer input {
+  flex: 1; min-width: 0; min-height: 46px; padding: 0 14px;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--bg-elev); color: var(--text);
+  outline: none;
+}
+.composer input:focus { border-color: var(--line-strong); }
+.add-btn {
+  min-width: 64px; height: 46px; padding: 0 16px;
+  border-radius: 14px; background: #F4F4F5; color: #111; font-weight: 650; font-size: 15px;
+}
+.add-btn:active { transform: scale(.96); }
+.empty { text-align: center; color: var(--text-3); font-size: 15px; padding: 22px 8px; }
+
+.toast {
+  position: fixed; left: 20px; right: 20px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+  max-width: 390px; margin: 0 auto;
+  background: #F4F4F5; color: #111;
+  border-radius: 16px; padding: 12px 16px;
+  font-size: 15px; font-weight: 600;
+  box-shadow: var(--shadow); z-index: 50;
+  animation: toast 360ms var(--spring);
+  text-align: center;
+}
+@keyframes toast { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .hb-spring, .hb-fade, .hb-pop, .hb-sheet, .hb-backdrop, .hb-toast, .hb-bar, .hb-ringarc, .hb-glow, .hb-flame { animation: none !important; transition: none !important; }
-  .hb-check path { animation: none !important; stroke-dashoffset: 0; }
-  .hb-confetti { display: none; }
+  .hero, .tile, .row, .chip, .fab, .add-btn, .icon-btn, .sheet-close, .bar > span, .hero-glow { transition: none !important; }
+  .sheet, .backdrop, .toast, .check.pop { animation: none !important; }
+  .pressable:active, .fab:active, .icon-btn:active, .row:active, .add-btn:active { transform: none; }
 }
 `;
 
-/* ---------- small visuals ---------- */
-function Flame(props: { size: number; fill: string }) {
+/* ---------- icons ---------- */
+function Svg(props: { children: any; size?: number; stroke?: string }) {
+  const s = props.size || 22;
   return (
-    <svg className="hb-flame" width={props.size} height={props.size} viewBox="0 0 24 24" aria-hidden="true">
-      <defs>
-        <linearGradient id="hbFireGrad" x1="12" y1="22" x2="12" y2="2" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FF2A00" />
-          <stop offset="55%" stopColor="#FF4A12" />
-          <stop offset="100%" stopColor="#FFB020" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M12 2c.9 3.4 5.2 5.6 5.2 10.6a5.2 5.2 0 0 1-10.4 0c0-2.1 1-3.7 2.1-4.7.3 1.6 1 2.6 2.1 3.1-.1-3.1-.5-5.6 1-9z"
-        fill={props.fill === FIRE ? "url(#hbFireGrad)" : props.fill}
-      />
-    </svg>
-  );
-}
-
-function Snowflake(props: { size: number; color: string }) {
-  return (
-    <svg width={props.size} height={props.size} viewBox="0 0 24 24" aria-hidden="true">
-      <g fill="none" stroke={props.color} strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 2.8v18.4M5.1 7.4l13.8 9.2M5.1 16.6l13.8-9.2" />
-        <path d="M12 2.8l2.1 2.1M12 2.8L9.9 4.9M12 21.2l2.1-2.1M12 21.2l-2.1-2.1" />
-        <path d="M5.1 7.4l2.8.15M5.1 7.4l.15 2.8M18.9 16.6l-2.8-.15M18.9 16.6l-.15-2.8" />
-        <path d="M5.1 16.6l2.8-.15M5.1 16.6l.15-2.8M18.9 7.4l-2.8.15M18.9 7.4l-.15 2.8" />
-      </g>
-    </svg>
-  );
-}
-
-function StreakMark(props: { streak: number; size?: number }) {
-  const size = props.size || 20;
-  const alive = props.streak > 0;
-  const color = alive ? FIRE : ICE;
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 3,
-        flexShrink: 0,
-        fontSize: 15,
-        fontWeight: 600,
-        fontVariantNumeric: "tabular-nums",
-        color,
-        transition: "color 400ms ease",
-      }}
-    >
-      {alive ? <Flame size={size} fill={FIRE} /> : <Snowflake size={size} color={ICE} />}
-      {props.streak}
-    </span>
-  );
-}
-
-function Check(props: { size: number; color: string }) {
-  return (
-    <svg className="hb-check" width={props.size} height={props.size} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5.5 12.8l4.2 4.2L18.8 7.6" fill="none" stroke={props.color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-function Glyph(props: { d: string; size?: number; stroke?: number }) {
-  const s = props.size || 20;
-  return (
-    <svg width={s} height={s} viewBox="0 0 24 24" aria-hidden="true">
-      <path d={props.d} fill="none" stroke="currentColor" strokeWidth={props.stroke || 2.2} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-const UP = "M6 15l6-6 6 6";
-const DOWN = "M6 9l6 6 6-6";
-
-function DraftTag(props: { onColor?: boolean }) {
-  return (
-    <span
-      style={{
-        fontSize: 11,
-        letterSpacing: 0.4,
-        textTransform: "uppercase",
-        padding: "2px 8px",
-        borderRadius: 999,
-        border: "1px solid " + (props.onColor ? "rgba(255,255,255,.7)" : "currentColor"),
-        opacity: props.onColor ? 0.95 : 0.6,
-        fontWeight: 500,
-      }}
-    >
-      Draft
-    </span>
-  );
-}
-
-function Ring(props: { pct: number; complete: boolean }) {
-  const theme = useTheme();
-  const r = 52;
-  const c = 2 * Math.PI * r;
-  const color = props.complete ? PERFECT : ACCENT;
-  return (
-    <svg width={132} height={132} viewBox="0 0 120 120" role="img" aria-label={props.pct + " percent done today"}>
-      <circle cx={60} cy={60} r={r} fill="none" stroke="rgba(128,128,128,.25)" strokeWidth={10} />
-      <circle
-        className="hb-ringarc"
-        cx={60}
-        cy={60}
-        r={r}
-        fill="none"
-        stroke={color}
-        strokeWidth={10}
-        strokeLinecap="round"
-        strokeDasharray={c}
-        strokeDashoffset={c * (1 - props.pct / 100)}
-        transform="rotate(-90 60 60)"
-      />
-      <text x={60} y={60} textAnchor="middle" dominantBaseline="central" fontSize={28} fontWeight={600} fill={theme.text.primary}>
-        {props.pct}%
-      </text>
-    </svg>
-  );
-}
-
-function IconButton(props: { label: string; onClick: () => void; disabled?: boolean; children: any; active?: boolean; wide?: boolean }) {
-  const theme = useTheme();
-  return (
-    <button
-      className="hb-spring"
-      aria-label={props.label}
-      title={props.label}
-      disabled={props.disabled}
-      onClick={props.onClick}
-      style={{
-        minWidth: 44,
-        height: 44,
-        padding: props.wide ? "0 14px" : 0,
-        borderRadius: 14,
-        border: "1px solid " + theme.border.default,
-        background: props.active ? theme.fill.primary : theme.bg.base,
-        color: props.active ? theme.text.onPrimary : theme.text.primary,
-        opacity: props.disabled ? 0.35 : 1,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        fontSize: 14,
-        fontWeight: 500,
-      }}
-    >
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       {props.children}
-    </button>
+    </svg>
   );
 }
-
-function TextField(props: { value: string; onChange: (v: string) => void; placeholder?: string; label: string; onEnter?: () => void; small?: boolean }) {
-  const theme = useTheme();
+function IconGym({ size = 22, color = "currentColor" }: { size?: number; color?: string }) {
   return (
-    <input
-      aria-label={props.label}
-      value={props.value}
-      placeholder={props.placeholder}
-      onChange={(e) => props.onChange(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && props.onEnter) props.onEnter();
-      }}
-      style={{
-        width: "100%",
-        boxSizing: "border-box",
-        minHeight: props.small ? 40 : 46,
-        padding: "0 14px",
-        fontSize: 16,
-        borderRadius: 14,
-        border: "1px solid " + theme.border.default,
-        background: theme.bg.base,
-        color: theme.text.primary,
-      }}
-    />
+    <Svg size={size}>
+      <path d="M3.5 10.5v3M6.5 8.5v7M17.5 8.5v7M20.5 10.5v3M6.5 12h11" stroke={color} strokeWidth="2.1" strokeLinecap="round" />
+    </Svg>
   );
 }
-
-/* ---------- bubble ---------- */
-function Bubble(props: {
-  title: string;
-  subtitle?: string;
-  note?: string;
-  draft?: boolean;
-  done: number;
-  total: number;
-  color: string;
-  onClick: () => void;
-  compact?: boolean;
-}) {
-  const theme = useTheme();
-  const complete = props.total > 0 && props.done === props.total;
-  const pct = props.total === 0 ? 0 : Math.round((props.done / props.total) * 100);
-  const fg = complete ? "#FFFFFF" : theme.text.primary;
-  const sub = complete ? "rgba(255,255,255,.85)" : theme.text.secondary;
+function IconCook({ size = 22, color = "currentColor" }: { size?: number; color?: string }) {
   return (
-    <button
-      className={"hb-spring hb-lift" + (complete ? " hb-pop" : "")}
-      onClick={props.onClick}
+    <Svg size={size}>
+      <path d="M5 14c0-3.2 2.8-6 7-6s7 2.8 7 6v1H5v-1z" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+      <path d="M4 16.5h16M8 8.5V6.5M12 7.5V5M16 8.5V6.5" stroke={color} strokeWidth="2" strokeLinecap="round" />
+    </Svg>
+  );
+}
+function IconHygiene({ size = 22, color = "currentColor" }: { size?: number; color?: string }) {
+  return (
+    <Svg size={size}>
+      <path d="M12 3.5s5 5.2 5 9a5 5 0 1 1-10 0c0-3.8 5-9 5-9z" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+function IconSteps({ size = 22, color = "currentColor" }: { size?: number; color?: string }) {
+  return (
+    <Svg size={size}>
+      <path d="M8.4 6.2c1.15 0 2.05.95 2.05 2.15 0 1.85-1.2 3.55-2.3 3.55-1.15 0-2.05-.95-2.05-2.15 0-1.85 1.2-3.55 2.3-3.55z" fill={color} />
+      <path d="M8.15 12.5c.85 0 1.45.55 1.45 1.2 0 1-.7 1.85-1.5 1.85-.85 0-1.45-.55-1.45-1.2 0-1 .7-1.85 1.5-1.85z" fill={color} />
+      <path d="M15.7 10.1c1.15 0 2.05.95 2.05 2.15 0 1.85-1.2 3.55-2.3 3.55-1.15 0-2.05-.95-2.05-2.15 0-1.85 1.2-3.55 2.3-3.55z" fill={color} />
+      <path d="M15.45 16.4c.85 0 1.45.55 1.45 1.2 0 1-.7 1.85-1.5 1.85-.85 0-1.45-.55-1.45-1.2 0-1 .7-1.85 1.5-1.85z" fill={color} />
+    </Svg>
+  );
+}
+function IconPray({ size = 22, color = "currentColor" }: { size?: number; color?: string }) {
+  return (
+    <Svg size={size}>
+      <path d="M12 3.5l.7 2.1H15l-1.8 1.3.7 2.1L12 7.7 10.1 9l.7-2.1L9 5.6h2.3L12 3.5z" fill={color} />
+      <path d="M9.2 12.2c0-1.2.8-2.2 2-2.6.3 1.3 1.4 2.3 2.8 2.6 0 3.2-1.4 6.3-4.8 8-3.4-1.7-4.8-4.8-4.8-8 .9.1 1.8-.3 2.4-.9.6.8 1.5 1.3 2.4 1.5z" stroke={color} strokeWidth="1.7" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+function IconCheck({ size = 16, color = "#fff" }: { size?: number; color?: string }) {
+  return (
+    <svg className="check-svg" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M5.5 12.8l4.2 4.2L18.8 7.6" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+function IconGear({ size = 20 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M19.2 13.3a7.6 7.6 0 0 0 0-2.6l1.7-1.3-1.6-2.8-2 .6a7.7 7.7 0 0 0-2.2-1.3L14.6 3h-3.2l-.5 2-2.2 1.2-2-.6L5.1 8.4 6.8 9.7a7.6 7.6 0 0 0 0 2.6L5.1 13.6l1.6 2.8 2-.6 2.2 1.3.5 1.9h3.2l.5-2 2.2-1.2 2 .6 1.6-2.8-1.7-1.3z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+function IconList({ size = 22 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M9 7h11M9 12h11M9 17h11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <path d="M4 7h.01M4 12h.01M4 17h.01" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </Svg>
+  );
+}
+function IconChevron() {
+  return (
+    <svg className="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M9 6l6 6-6 6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+const ICONS: Record<HabitId, (p: { size?: number; color?: string }) => any> = {
+  gym: IconGym,
+  cook: IconCook,
+  hygiene: IconHygiene,
+  steps: IconSteps,
+  pray: IconPray,
+};
+
+function CheckBadge({ on, color, size = 28 }: { on: boolean; color: string; size?: number }) {
+  return (
+    <span
+      className={"check" + (on ? " pop" : "")}
       style={{
-        width: "100%",
-        textAlign: "left",
-        display: "block",
-        minHeight: 96,
-        border: "1px solid " + (complete ? props.color : theme.border.default),
-        borderRadius: props.compact ? 24 : 28,
-        padding: props.compact ? "18px 20px" : "20px 22px",
-        background: complete ? props.color : theme.fill.secondary,
-        color: fg,
-        boxShadow: "0 2px 6px rgba(0,0,0,.06)",
+        width: size,
+        height: size,
+        border: on ? "none" : "2px solid rgba(255,255,255,.22)",
+        background: on ? color : "transparent",
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <span style={{ fontSize: props.compact ? 18 : 21, fontWeight: 600, lineHeight: 1.2 }}>{props.title}</span>
-            {props.draft ? <DraftTag onColor={complete} /> : null}
-          </div>
-          {props.subtitle ? <div style={{ marginTop: 4, fontSize: 14, color: sub }}>{props.subtitle}</div> : null}
-          {props.note ? <div style={{ marginTop: 6, fontSize: 13, color: sub }}>{props.note}</div> : null}
-        </div>
-        <div style={{ textAlign: "right", flexShrink: 0 }}>
-          <div style={{ fontSize: props.compact ? 28 : 34, fontWeight: 600, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
-            {props.done}
-            <span style={{ opacity: 0.55 }}>/{props.total}</span>
-          </div>
-          <div style={{ marginTop: 6, fontSize: 12, color: sub, display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4 }}>
-            {complete ? (
-              <span key="all" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <Check size={14} color="#FFFFFF" /> All done
-              </span>
-            ) : (
-              <span>today</span>
-            )}
-          </div>
-        </div>
-      </div>
-      <div
-        style={{
-          marginTop: 14,
-          height: 6,
-          borderRadius: 999,
-          background: complete ? "rgba(255,255,255,.35)" : "rgba(128,128,128,.25)",
-          overflow: "hidden",
-          transition: "background-color 500ms ease",
-        }}
-      >
-        <div className="hb-bar" style={{ height: "100%", width: pct + "%", borderRadius: 999, background: complete ? "#FFFFFF" : props.color }} />
-      </div>
-    </button>
-  );
-}
-
-/* ---------- activity row (tap = toggle, hold or streak chip = history) ---------- */
-function ActivityRow(props: {
-  activity: Activity;
-  done: boolean;
-  streak: number;
-  color: string;
-  editable: boolean;
-  onToggle: () => void;
-  onInfo: () => void;
-}) {
-  const theme = useTheme();
-  const a = props.activity;
-  const timer = useRef<number | null>(null);
-  const fired = useRef<boolean>(false);
-  const clear = (): void => {
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current);
-      timer.current = null;
-    }
-  };
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "stretch",
-        borderRadius: 22,
-        border: "1px solid " + (props.done ? props.color : theme.border.default),
-        background: props.done ? props.color + "22" : theme.fill.secondary,
-        transition: "background-color 400ms ease, border-color 400ms ease",
-      }}
-    >
-      <button
-        className="hb-spring"
-        disabled={!props.editable}
-        aria-pressed={props.done}
-        onPointerDown={() => {
-          fired.current = false;
-          clear();
-          timer.current = window.setTimeout(() => {
-            fired.current = true;
-            buzz();
-            props.onInfo();
-          }, 520);
-        }}
-        onPointerUp={clear}
-        onPointerLeave={clear}
-        onPointerCancel={clear}
-        onContextMenu={(e) => e.preventDefault()}
-        onClick={() => {
-          if (fired.current) {
-            fired.current = false;
-            return;
-          }
-          props.onToggle();
-        }}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          minHeight: 64,
-          display: "flex",
-          alignItems: "center",
-          gap: 14,
-          padding: "12px 8px 12px 16px",
-          textAlign: "left",
-          background: "none",
-          border: "none",
-          borderRadius: 22,
-          color: theme.text.primary,
-          opacity: props.editable ? 1 : 0.7,
-        }}
-      >
-        <span
-          style={{
-            width: 32,
-            height: 32,
-            borderRadius: 999,
-            flexShrink: 0,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            border: "2px solid " + (props.done ? props.color : theme.border.strong),
-            background: props.done ? props.color : "transparent",
-            transition: "background-color 300ms ease, border-color 300ms ease, transform 420ms cubic-bezier(.34,1.56,.64,1)",
-            transform: props.done ? "scale(1.08)" : "scale(1)",
-          }}
-        >
-          {props.done ? <Check key="c" size={19} color="#FFFFFF" /> : null}
-        </span>
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <span
-            style={{
-              display: "block",
-              fontSize: 16,
-              fontWeight: 500,
-              lineHeight: 1.3,
-              color: props.done ? theme.text.secondary : theme.text.primary,
-              textDecoration: props.done ? "line-through" : "none",
-              textDecorationColor: "rgba(128,128,128,.6)",
-            }}
-          >
-            {a.label}
-          </span>
-          {a.note ? <span style={{ display: "block", marginTop: 2, fontSize: 13, color: theme.text.tertiary }}>{a.note}</span> : null}
-        </span>
-      </button>
-      <button
-        className="hb-spring"
-        onClick={props.onInfo}
-        aria-label={"Streak history for " + a.label}
-        style={{
-          minWidth: 60,
-          background: "none",
-          border: "none",
-          borderRadius: 22,
-          padding: "0 14px 0 6px",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <StreakMark streak={props.streak} />
-      </button>
-    </div>
-  );
-}
-
-/* ---------- editing row for an activity ---------- */
-function EditActivityRow(props: {
-  activity: Activity;
-  index: number;
-  count: number;
-  confirming: boolean;
-  onChange: (patch: Partial<Activity>) => void;
-  onMove: (dir: number) => void;
-  onDelete: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <div style={{ padding: 12, borderRadius: 22, border: "1px solid " + theme.border.default, background: theme.fill.secondary, display: "flex", flexDirection: "column", gap: 8 }}>
-      <TextField label="Activity name" value={props.activity.label} onChange={(v: string) => props.onChange({ label: v })} />
-      <TextField label="Note" small placeholder="Note (optional)" value={props.activity.note || ""} onChange={(v: string) => props.onChange({ note: v })} />
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <IconButton label="Move up" disabled={props.index === 0} onClick={() => props.onMove(-1)}>
-          <Glyph d={UP} />
-        </IconButton>
-        <IconButton label="Move down" disabled={props.index === props.count - 1} onClick={() => props.onMove(1)}>
-          <Glyph d={DOWN} />
-        </IconButton>
-        <IconButton wide label={props.confirming ? "Tap again to delete" : "Delete"} onClick={props.onDelete} active={props.confirming}>
-          {props.confirming ? "Tap again to delete" : "Delete"}
-        </IconButton>
-      </div>
-    </div>
-  );
-}
-
-/* ---------- confetti ---------- */
-const CONFETTI = Array.from({ length: 44 }, (_: unknown, i: number) => ({
-  left: (i * 23 + 7) % 100,
-  delay: (i % 11) * 70,
-  dur: 1900 + (i % 6) * 260,
-  dx: ((i % 7) - 3) * 22,
-  rot: 360 + (i % 5) * 160,
-  tone: i % 5,
-}));
-
-function Confetti(props: { colors: string[] }) {
-  const palette = props.colors.concat([PERFECT, "#FAB005"]);
-  return (
-    <div aria-hidden="true" style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 40, overflow: "hidden" }}>
-      {CONFETTI.map((c, i: number) => (
-        <span
-          key={i}
-          className="hb-confetti"
-          style={{
-            left: c.left + "%",
-            background: palette[(i + c.tone) % palette.length],
-            animationDuration: c.dur + "ms",
-            animationDelay: c.delay + "ms",
-            ["--dx" as any]: c.dx + "px",
-            ["--rot" as any]: c.rot + "deg",
-          }}
-        />
-      ))}
-    </div>
+      {on ? <IconCheck size={Math.round(size * 0.58)} /> : null}
+    </span>
   );
 }
 
 /* ---------- app ---------- */
 function App() {
-  const theme = useTheme();
-  const [config, setConfig] = useState<Segment[]>(() => loadConfig());
-  const [log, setLog] = useState<Log>(() => loadLog());
-  const [view, setView] = useState<View>({ seg: null, routine: null });
-  const [today] = useState<Date>(() => new Date());
-  const [editing, setEditing] = useState<boolean>(false);
-  const [adding, setAdding] = useState<string>("");
-  const [confirm, setConfirm] = useState<string>("");
-  const [detail, setDetail] = useState<string | null>(null);
-  const [undo, setUndo] = useState<{ id: string; label: string; wasDone: boolean; stamp: number } | null>(null);
-  const [celebrate, setCelebrate] = useState<number>(0);
-  const [storageOk, setStorageOk] = useState<boolean>(true);
-
-  useEffect(() => {
-    const ok = writeStore(KEY_LOG, JSON.stringify(log));
-    setStorageOk(ok);
-  }, [log]);
-  useEffect(() => {
-    const ok = writeStore(KEY_CONFIG, JSON.stringify(config));
-    setStorageOk(ok);
-  }, [config]);
-  useEffect(() => {
-    try {
-      document.title = "Habits";
-    } catch {
-      /* ignore */
-    }
-  }, []);
-  useEffect(() => {
-    if (!undo) return;
-    const t = window.setTimeout(() => setUndo(null), 5000);
-    return () => window.clearTimeout(t);
-  }, [undo]);
-  useEffect(() => {
-    if (!celebrate) return;
-    const t = window.setTimeout(() => setCelebrate(0), 4600);
-    return () => window.clearTimeout(t);
-  }, [celebrate]);
-  useEffect(() => {
-    if (!confirm) return;
-    const t = window.setTimeout(() => setConfirm(""), 3500);
-    return () => window.clearTimeout(t);
-  }, [confirm]);
-
-  const editable = isWeekday(today);
-  const shownDay = displayDay(today);
-  const shownKey = keyOf(shownDay);
-  const doneSet = new Set<string>(log[shownKey] || []);
-
-  const allActivities: Activity[] = [];
-  config.forEach((s: Segment) => s.routines.forEach((r: Routine) => r.activities.forEach((a: Activity) => allActivities.push(a))));
-  const allIds = allActivities.map((a: Activity) => a.id);
-  const allTotal = allIds.length;
-  const allDone = allIds.filter((id: string) => doneSet.has(id)).length;
-  const allPct = allTotal === 0 ? 0 : Math.round((allDone / allTotal) * 100);
-  const perfectToday = allTotal > 0 && allDone === allTotal;
-
-  const countRoutine = (r: Routine): number => r.activities.filter((a: Activity) => doneSet.has(a.id)).length;
-  const countSegment = (s: Segment): { done: number; total: number } => {
-    let done = 0;
-    let total = 0;
-    s.routines.forEach((r: Routine) => {
-      done += countRoutine(r);
-      total += r.activities.length;
-    });
-    return { done, total };
-  };
-  const hasId = (id: string) => (d: Date): boolean => (log[keyOf(d)] || []).indexOf(id) >= 0;
-  const hasPerfect = (d: Date): boolean => {
-    if (allTotal === 0) return false;
-    const s = log[keyOf(d)] || [];
-    return allIds.every((id: string) => s.indexOf(id) >= 0);
-  };
-  const perfectStreak = currentRun(hasPerfect, today);
-  const perfectBest = bestRun(hasPerfect, log, today);
-
-  const seg = config.find((s: Segment) => s.id === view.seg) || null;
-  const routine = seg ? seg.routines.find((r: Routine) => r.id === view.routine) || null : null;
-
-  const go = (v: View): void => {
-    setView(v);
-    setAdding("");
-    setConfirm("");
-  };
-
-  const toggle = (id: string, label: string): void => {
-    if (!editable) return;
-    const wasDone = doneSet.has(id);
-    const next = new Set<string>(doneSet);
-    if (wasDone) next.delete(id);
-    else next.add(id);
-    setLog((prev: Log) => {
-      const out: Log = { ...prev };
-      out[shownKey] = Array.from(next);
-      return out;
-    });
-    setUndo({ id, label, wasDone, stamp: Date.now() });
-    buzz();
-    if (!wasDone && allTotal > 0 && allIds.every((x: string) => next.has(x))) setCelebrate(Date.now());
-    if (wasDone) setCelebrate(0);
-  };
-  const doUndo = (): void => {
-    if (!undo) return;
-    const u = undo;
-    setLog((prev: Log) => {
-      const cur = new Set<string>(prev[shownKey] || []);
-      if (u.wasDone) cur.add(u.id);
-      else cur.delete(u.id);
-      const out: Log = { ...prev };
-      out[shownKey] = Array.from(cur);
-      return out;
-    });
-    setCelebrate(0);
-    setUndo(null);
-    buzz();
-  };
-
-  const updateSeg = (segId: string, fn: (s: Segment) => Segment): void => {
-    setConfig((prev: Segment[]) => prev.map((s: Segment) => (s.id === segId ? fn(s) : s)));
-  };
-  const updateRoutine = (segId: string, rid: string, fn: (r: Routine) => Routine): void => {
-    updateSeg(segId, (s: Segment) => ({ ...s, routines: s.routines.map((r: Routine) => (r.id === rid ? fn(r) : r)) }));
-  };
-  const askDelete = (token: string, run: () => void): void => {
-    if (confirm === token) {
-      setConfirm("");
-      run();
-    } else {
-      setConfirm(token);
-    }
-  };
-
-  const card: any = {
-    borderRadius: 28,
-    border: "1px solid " + theme.border.default,
-    background: theme.fill.secondary,
-    padding: 20,
-  };
-  const crumbStyle: any = {
-    background: "none",
-    border: "none",
-    minHeight: 44,
-    padding: "0 6px",
-    color: theme.text.secondary,
-    fontSize: 15,
-  };
-
-  const editButton = (
-    <IconButton wide label={editing ? "Finish editing" : "Edit layout"} active={editing} onClick={() => { setEditing(!editing); setAdding(""); setConfirm(""); }}>
-      {editing ? "Done" : "Edit"}
-    </IconButton>
-  );
-
-  let crumbs: any = null;
-  if (seg) {
-    crumbs = (
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, minWidth: 0 }}>
-          <button className="hb-crumb" style={crumbStyle} onClick={() => go({ seg: null, routine: null })}>
-            Home
-          </button>
-          <span style={{ color: theme.text.tertiary }}>/</span>
-          {routine ? (
-            <button className="hb-crumb" style={crumbStyle} onClick={() => go({ seg: seg.id, routine: null })}>
-              {seg.name}
-            </button>
-          ) : (
-            <span style={{ fontSize: 15, fontWeight: 600, padding: "0 6px" }}>{seg.name}</span>
-          )}
-          {routine ? <span style={{ color: theme.text.tertiary }}>/</span> : null}
-          {routine ? <span style={{ fontSize: 15, fontWeight: 600, padding: "0 6px" }}>{routine.name}</span> : null}
-        </div>
-        {editButton}
-      </div>
-    );
-  }
-
-  const weekCols = weekDays(today);
+  const [today, setToday] = useState<Date>(() => new Date());
   const todayKey = keyOf(today);
+  const [days, setDays] = useState<DayMap>(() => readJson<DayMap>(KEY_DAYS, {}));
+  const [hero, setHero] = useState<HabitId>(() => {
+    const v = readJson<string>(KEY_HERO, "gym");
+    return HABIT_ORDER.indexOf(v as HabitId) >= 0 ? (v as HabitId) : "gym";
+  });
+  const [tasks, setTasks] = useState<TaskMap>(() => readJson<TaskMap>(KEY_TASKS, {}));
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [toast, setToast] = useState<string>("");
+  const [draft, setDraft] = useState<string>("");
+  const hold = useRef<number | null>(null);
+  const held = useRef(false);
 
-  const weekView = (
-    <div style={{ ...card, padding: 18 }}>
-      <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>This week</div>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) repeat(5, minmax(0,1fr))", gap: "10px 4px", alignItems: "center" }}>
-        <span />
-        {weekCols.map((d: Date) => (
-          <span
-            key={keyOf(d)}
-            style={{
-              textAlign: "center",
-              fontSize: 12,
-              fontWeight: keyOf(d) === todayKey ? 700 : 500,
-              color: keyOf(d) === todayKey ? theme.text.primary : theme.text.tertiary,
-            }}
-          >
-            {DOW3[d.getDay()]}
-          </span>
-        ))}
-        {config.map((s: Segment) => {
-          const ids: string[] = [];
-          s.routines.forEach((r: Routine) => r.activities.forEach((a: Activity) => ids.push(a.id)));
-          return [
-            <span key={s.id + "-l"} style={{ fontSize: 13, color: theme.text.secondary, lineHeight: 1.2, paddingRight: 6 }}>
-              {s.name}
-            </span>,
-            ...weekCols.map((d: Date) => {
-              const k = keyOf(d);
-              const future = isUntracked(k, todayKey);
-              const set = log[k] || [];
-              const n = ids.filter((id: string) => set.indexOf(id) >= 0).length;
-              const full = ids.length > 0 && n === ids.length;
-              const pct = ids.length === 0 ? 0 : Math.round((n / ids.length) * 100);
-              return (
-                <span key={s.id + k} style={{ display: "flex", justifyContent: "center" }}>
-                  <span
-                    style={{
-                      width: 30,
-                      height: 30,
-                      borderRadius: 999,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      background: full ? s.color : future ? "transparent" : "conic-gradient(" + s.color + " " + pct + "%, rgba(128,128,128,.25) 0)",
-                      border: future ? "1.5px dashed " + theme.border.default : "none",
-                      transition: "background-color 500ms ease",
-                      position: "relative",
-                    }}
-                  >
-                    {full ? (
-                      <Check size={16} color="#FFFFFF" />
-                    ) : future || pct === 0 ? null : (
-                      <span style={{ width: 20, height: 20, borderRadius: 999, background: theme.fill.secondary }} />
-                    )}
-                  </span>
-                </span>
-              );
-            }),
-          ];
-        })}
-        <span style={{ fontSize: 13, color: theme.text.secondary, fontWeight: 600 }}>Perfect day</span>
-        {weekCols.map((d: Date) => {
-          const k = keyOf(d);
-          const future = isUntracked(k, todayKey);
-          const ok = !future && hasPerfect(d);
-          return (
-            <span key={"p" + k} style={{ display: "flex", justifyContent: "center" }}>
-              <span
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: 999,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: ok ? PERFECT : "transparent",
-                  border: ok ? "none" : "1.5px " + (future ? "dashed " : "solid ") + theme.border.default,
-                  transition: "background-color 500ms ease",
-                }}
-              >
-                {ok ? <Check size={16} color="#FFFFFF" /> : null}
-              </span>
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
+  const day: DayLog = days[todayKey] || emptyDay();
+  const todayTasks: TaskItem[] = tasks[todayKey] || [];
+  const openTasks = todayTasks.filter((t) => !t.done).length;
 
-  let screen: any;
+  useEffect(() => writeJson(KEY_DAYS, days), [days]);
+  useEffect(() => writeJson(KEY_HERO, hero), [hero]);
+  useEffect(() => writeJson(KEY_TASKS, tasks), [tasks]);
 
-  if (seg && routine) {
-    const done = countRoutine(routine);
-    const total = routine.activities.length;
-    const complete = total > 0 && done === total;
-    screen = (
-      <div key={"r-" + routine.id + (editing ? "-e" : "")} className="hb-fade">
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, marginBottom: 6 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-              <h1 style={{ margin: 0, fontSize: 26, fontWeight: 600, lineHeight: 1.2 }}>{routine.name}</h1>
-              {routine.draft ? (
-                <span style={{ color: theme.text.secondary }}>
-                  <DraftTag />
-                </span>
-              ) : null}
-            </div>
-            {routine.hint ? <div style={{ marginTop: 4, fontSize: 14, color: theme.text.secondary }}>{routine.hint}</div> : null}
-          </div>
-          <div style={{ fontSize: 26, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: complete ? seg.color : theme.text.primary, transition: "color 500ms ease" }}>
-            {done}
-            <span style={{ opacity: 0.5 }}>/{total}</span>
-          </div>
-        </div>
-        <div style={{ height: 6, borderRadius: 999, background: "rgba(128,128,128,.25)", overflow: "hidden", margin: "10px 0 16px" }}>
-          <div className="hb-bar" style={{ height: "100%", width: (total === 0 ? 0 : Math.round((done / total) * 100)) + "%", background: seg.color, borderRadius: 999 }} />
-        </div>
-        {!editing && total > 0 ? (
-          <div style={{ fontSize: 12, color: theme.text.tertiary, marginBottom: 10 }}>Tap to check off. Hold, or tap the flame, for streak history.</div>
-        ) : null}
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {editing
-            ? routine.activities.map((a: Activity, i: number) => (
-                <EditActivityRow
-                  key={a.id}
-                  activity={a}
-                  index={i}
-                  count={routine.activities.length}
-                  confirming={confirm === "a:" + a.id}
-                  onChange={(patch: Partial<Activity>) =>
-                    updateRoutine(seg.id, routine.id, (r: Routine) => ({ ...r, activities: r.activities.map((x: Activity) => (x.id === a.id ? { ...x, ...patch } : x)) }))
-                  }
-                  onMove={(dir: number) => updateRoutine(seg.id, routine.id, (r: Routine) => ({ ...r, activities: moveItem(r.activities, i, dir) }))}
-                  onDelete={() =>
-                    askDelete("a:" + a.id, () => updateRoutine(seg.id, routine.id, (r: Routine) => ({ ...r, activities: r.activities.filter((x: Activity) => x.id !== a.id) })))
-                  }
-                />
-              ))
-            : routine.activities.map((a: Activity) => (
-                <ActivityRow
-                  key={a.id}
-                  activity={a}
-                  done={doneSet.has(a.id)}
-                  streak={currentRun(hasId(a.id), today)}
-                  color={seg.color}
-                  editable={editable}
-                  onToggle={() => toggle(a.id, a.label)}
-                  onInfo={() => setDetail(a.id)}
-                />
-              ))}
-        </div>
-        {editing ? (
-          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-            <TextField
-              label="New activity"
-              placeholder="Add an activity"
-              value={adding}
-              onChange={setAdding}
-              onEnter={() => {
-                const t = adding.trim();
-                if (!t) return;
-                updateRoutine(seg.id, routine.id, (r: Routine) => ({ ...r, activities: r.activities.concat([{ id: newId(), label: t }]) }));
-                setAdding("");
-              }}
-            />
-            <IconButton
-              wide
-              label="Add activity"
-              onClick={() => {
-                const t = adding.trim();
-                if (!t) return;
-                updateRoutine(seg.id, routine.id, (r: Routine) => ({ ...r, activities: r.activities.concat([{ id: newId(), label: t }]) }));
-                setAdding("");
-              }}
-            >
-              Add
-            </IconButton>
-          </div>
-        ) : null}
-      </div>
-    );
-  } else if (seg) {
-    const c = countSegment(seg);
-    screen = (
-      <div key={"s-" + seg.id + (editing ? "-e" : "")} className="hb-fade">
-        {editing ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <TextField label="Segment name" value={seg.name} onChange={(v: string) => updateSeg(seg.id, (s: Segment) => ({ ...s, name: v }))} />
-            <TextField label="Segment subtitle" small placeholder="Subtitle" value={seg.subtitle} onChange={(v: string) => updateSeg(seg.id, (s: Segment) => ({ ...s, subtitle: v }))} />
-            <TextField label="Segment note" small placeholder="Note (optional)" value={seg.note || ""} onChange={(v: string) => updateSeg(seg.id, (s: Segment) => ({ ...s, note: v }))} />
-          </div>
-        ) : (
-          <div>
-            <h1 style={{ margin: 0, fontSize: 26, fontWeight: 600, lineHeight: 1.2 }}>{seg.name}</h1>
-            <div style={{ marginTop: 4, fontSize: 14, color: theme.text.secondary }}>
-              {seg.subtitle} · {c.done}/{c.total} today
-            </div>
-            {seg.note ? <div style={{ marginTop: 8, fontSize: 13, color: theme.text.tertiary }}>{seg.note}</div> : null}
-          </div>
-        )}
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 18 }}>
-          {editing
-            ? seg.routines.map((r: Routine, i: number) => (
-                <div key={r.id} style={{ padding: 12, borderRadius: 22, border: "1px solid " + theme.border.default, background: theme.fill.secondary, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <TextField label="Routine name" value={r.name} onChange={(v: string) => updateRoutine(seg.id, r.id, (x: Routine) => ({ ...x, name: v }))} />
-                  <TextField label="Routine hint" small placeholder="Hint (optional)" value={r.hint || ""} onChange={(v: string) => updateRoutine(seg.id, r.id, (x: Routine) => ({ ...x, hint: v }))} />
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <IconButton label="Move up" disabled={i === 0} onClick={() => updateSeg(seg.id, (s: Segment) => ({ ...s, routines: moveItem(s.routines, i, -1) }))}>
-                      <Glyph d={UP} />
-                    </IconButton>
-                    <IconButton label="Move down" disabled={i === seg.routines.length - 1} onClick={() => updateSeg(seg.id, (s: Segment) => ({ ...s, routines: moveItem(s.routines, i, 1) }))}>
-                      <Glyph d={DOWN} />
-                    </IconButton>
-                    <IconButton wide active={!!r.draft} label="Toggle draft" onClick={() => updateRoutine(seg.id, r.id, (x: Routine) => ({ ...x, draft: !x.draft }))}>
-                      Draft
-                    </IconButton>
-                    <IconButton wide label="Open routine" onClick={() => go({ seg: seg.id, routine: r.id })}>
-                      Open
-                    </IconButton>
-                    <IconButton
-                      wide
-                      label={confirm === "r:" + r.id ? "Tap again to delete" : "Delete"}
-                      active={confirm === "r:" + r.id}
-                      onClick={() => askDelete("r:" + r.id, () => updateSeg(seg.id, (s: Segment) => ({ ...s, routines: s.routines.filter((x: Routine) => x.id !== r.id) })))}
-                    >
-                      {confirm === "r:" + r.id ? "Tap again to delete" : "Delete"}
-                    </IconButton>
-                  </div>
-                </div>
-              ))
-            : seg.routines.map((r: Routine) => (
-                <Bubble key={r.id} compact title={r.name} subtitle={r.hint} draft={r.draft} done={countRoutine(r)} total={r.activities.length} color={seg.color} onClick={() => go({ seg: seg.id, routine: r.id })} />
-              ))}
-        </div>
-        {editing ? (
-          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-            <TextField
-              label="New routine"
-              placeholder="Add a routine"
-              value={adding}
-              onChange={setAdding}
-              onEnter={() => {
-                const t = adding.trim();
-                if (!t) return;
-                updateSeg(seg.id, (s: Segment) => ({ ...s, routines: s.routines.concat([{ id: newId(), name: t, draft: true, activities: [] }]) }));
-                setAdding("");
-              }}
-            />
-            <IconButton
-              wide
-              label="Add routine"
-              onClick={() => {
-                const t = adding.trim();
-                if (!t) return;
-                updateSeg(seg.id, (s: Segment) => ({ ...s, routines: s.routines.concat([{ id: newId(), name: t, draft: true, activities: [] }]) }));
-                setAdding("");
-              }}
-            >
-              Add
-            </IconButton>
-          </div>
-        ) : null}
-      </div>
-    );
-  } else {
-    const dateLabel = shownDay.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-    screen = (
-      <div key={"home" + (editing ? "-e" : "")} className="hb-fade">
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
-          <div>
-            <div style={{ fontSize: 14, color: theme.text.secondary }}>{dateLabel}</div>
-            <h1 style={{ margin: "2px 0 0", fontSize: 30, fontWeight: 600, lineHeight: 1.15 }}>Weekday Habits</h1>
-          </div>
-          {editButton}
-        </div>
+  useEffect(() => {
+    const t = window.setTimeout(() => setToday(new Date()), msUntilMidnight(new Date()) + 250);
+    return () => window.clearTimeout(t);
+  }, [todayKey]);
 
-        {!editable ? (
-          <div style={{ marginTop: 14, padding: "10px 14px", borderRadius: 14, background: theme.fill.secondary, color: theme.text.secondary, fontSize: 13 }}>
-            Weekend: tracking is paused and streaks carry over to Monday. Showing {dateLabel}.
-          </div>
-        ) : null}
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(""), 1800);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
-        <div
-          className={perfectToday ? "hb-glow" : ""}
-          style={{
-            ...card,
-            marginTop: 18,
-            display: "flex",
-            alignItems: "center",
-            gap: 20,
-            flexWrap: "wrap",
-            borderColor: perfectToday ? PERFECT : theme.border.default,
-            transition: "border-color 600ms ease",
-          }}
-        >
-          <Ring pct={allPct} complete={perfectToday} />
-          <div style={{ flex: 1, minWidth: 160 }}>
-            <div style={{ fontSize: 13, color: theme.text.secondary }}>{perfectToday ? "Perfect day" : "Today"}</div>
-            <div style={{ fontSize: 24, fontWeight: 600, lineHeight: 1.2, fontVariantNumeric: "tabular-nums" }}>
-              {allDone} of {allTotal} done
-            </div>
-            <div style={{ marginTop: 12, display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <StreakMark streak={perfectStreak} />
-                <span style={{ fontWeight: 400, color: theme.text.secondary, fontSize: 13 }}>perfect-day streak</span>
-              </span>
-              <span style={{ fontSize: 13, color: theme.text.secondary }}>Best {perfectBest}</span>
-            </div>
-          </div>
-        </div>
+  useEffect(() => {
+    let cancelled = false;
+    fetch("./tasks.json", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((data: Record<string, string[]>) => {
+        if (cancelled || !data || typeof data !== "object") return;
+        setTasks((prev) => {
+          const next: TaskMap = { ...prev };
+          Object.keys(data).forEach((date) => {
+            if (date < TRACKING_START) return;
+            const labels = Array.isArray(data[date]) ? data[date] : [];
+            const existing = next[date] ? next[date].slice() : [];
+            const locals = existing.filter((t) => t.source === "local");
+            const merged: TaskItem[] = labels.map((label) => {
+              const id = "steve:" + date + ":" + slug(label);
+              const found = existing.find((t) => t.id === id || (t.source === "steve" && t.label === label));
+              return { id, label, done: found ? found.done : false, source: "steve" as const };
+            });
+            next[date] = merged.concat(locals);
+          });
+          return next;
+        });
+      })
+      .catch(() => {
+        /* offline: keep local */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [todayKey]);
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 16 }}>
-          {config.map((s: Segment) => {
-            const c = countSegment(s);
-            return (
-              <Bubble
-                key={s.id}
-                title={s.name}
-                subtitle={s.subtitle}
-                note={s.note}
-                draft={s.routines.length > 0 && s.routines.every((r: Routine) => !!r.draft)}
-                done={c.done}
-                total={c.total}
-                color={s.color}
-                onClick={() => go({ seg: s.id, routine: null })}
-              />
-            );
-          })}
-        </div>
+  const patchDay = (fn: (d: DayLog) => DayLog): void => {
+    setDays((prev) => {
+      const cur = prev[todayKey] || emptyDay();
+      return { ...prev, [todayKey]: fn({ ...cur, cook: { ...cur.cook }, hygiene: { ...cur.hygiene } }) };
+    });
+  };
 
-        <div style={{ marginTop: 16 }}>{weekView}</div>
+  const toggleSimple = (id: "gym" | "steps" | "pray"): void => {
+    patchDay((d) => ({ ...d, [id]: !d[id] }));
+    buzz();
+  };
+  const setHeroTo = (id: HabitId): void => {
+    setHero(id);
+    setToast(LABELS[id] + " is now emphasized");
+    buzz(16);
+  };
 
-        {editing ? (
-          <div style={{ ...card, marginTop: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ fontSize: 14, color: theme.text.secondary }}>Open a segment to add, rename, reorder or delete routines and activities.</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <IconButton
-                wide
-                active={confirm === "reset-layout"}
-                label="Reset layout to default"
-                onClick={() =>
-                  askDelete("reset-layout", () => {
-                    setConfig(cloneDefaults());
-                    go({ seg: null, routine: null });
-                  })
-                }
-              >
-                {confirm === "reset-layout" ? "Tap again to reset layout" : "Reset layout to default"}
-              </IconButton>
-              <IconButton wide active={confirm === "clear-history"} label="Clear check-off history" onClick={() => askDelete("clear-history", () => setLog({}))}>
-                {confirm === "clear-history" ? "Tap again to clear history" : "Clear history"}
-              </IconButton>
-            </div>
-          </div>
-        ) : null}
-      </div>
-    );
-  }
-
-  /* ---------- streak history sheet ---------- */
-  let sheet: any = null;
-  if (detail) {
-    let found: Activity | null = null;
-    let color = ACCENT;
-    config.forEach((s: Segment) =>
-      s.routines.forEach((r: Routine) =>
-        r.activities.forEach((a: Activity) => {
-          if (a.id === detail) {
-            found = a;
-            color = s.color;
-          }
-        })
-      )
-    );
-    const act = found as Activity | null;
-    if (act) {
-      const has = hasId(act.id);
-      const cur = currentRun(has, today);
-      const best = bestRun(has, log, today);
-      const days: Date[] = [];
-      let d = lastWeekdayOnOrBefore(today);
-      if (keyOf(d) >= TRACKING_START_DATE) {
-        for (let i = 0; i < 14; i++) {
-          if (keyOf(d) < TRACKING_START_DATE) break;
-          days.unshift(d);
-          d = prevWeekday(d);
-        }
-      }
-      const hits = days.filter((x: Date) => has(x)).length;
-      sheet = (
-        <div style={{ position: "fixed", inset: 0, zIndex: 50 }}>
-          <div className="hb-backdrop" onClick={() => setDetail(null)} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.45)" }} />
-          <div
-            className="hb-sheet"
-            role="dialog"
-            aria-label={"Streak history for " + act.label}
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom: 0,
-              maxWidth: 560,
-              margin: "0 auto",
-              background: theme.bg.base,
-              color: theme.text.primary,
-              border: "1px solid " + theme.border.default,
-              borderRadius: "28px 28px 0 0",
-              padding: "10px 20px calc(env(safe-area-inset-bottom, 0px) + 20px)",
-              boxSizing: "border-box",
-              boxShadow: "0 -12px 40px rgba(0,0,0,.25)",
-            }}
-          >
-            <div style={{ width: 40, height: 5, borderRadius: 999, background: "rgba(128,128,128,.4)", margin: "0 auto 14px" }} />
-            <div style={{ fontSize: 20, fontWeight: 600, lineHeight: 1.25 }}>{act.label}</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 10, marginTop: 14 }}>
-              {[
-                { k: "Streak", v: String(cur) },
-                { k: "Best", v: String(best) },
-                { k: days.length === 14 ? "Last 14" : "Since start", v: hits + "/" + days.length },
-              ].map((t: { k: string; v: string }) => (
-                <div key={t.k} style={{ borderRadius: 18, background: theme.fill.secondary, padding: "12px 14px" }}>
-                  <div style={{ fontSize: 12, color: theme.text.secondary }}>{t.k}</div>
-                  <div style={{ fontSize: 24, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{t.v}</div>
-                </div>
-              ))}
-            </div>
-            <div style={{ marginTop: 16, fontSize: 13, color: theme.text.secondary }}>{days.length === 14 ? "Last 14 weekdays" : "Weekdays since Nov 29"}</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: "10px 4px", marginTop: 10 }}>
-              {days.map((x: Date) => {
-                const k = keyOf(x);
-                const ok = has(x);
-                const isToday = k === todayKey;
-                return (
-                  <div key={k} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-                    <span
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 999,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        background: ok ? color : "rgba(128,128,128,.22)",
-                        border: isToday && !ok ? "2px solid " + color : "none",
-                        boxSizing: "border-box",
-                      }}
-                    >
-                      {ok ? <Check size={15} color="#FFFFFF" /> : null}
-                    </span>
-                    <span style={{ fontSize: 11, color: theme.text.tertiary }}>
-                      {DOW[x.getDay()]} {x.getDate()}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-            <div style={{ marginTop: 16 }}>
-              <IconButton wide label="Close" onClick={() => setDetail(null)}>
-                Close
-              </IconButton>
-            </div>
-          </div>
-        </div>
-      );
+  const onCardClick = (id: HabitId): void => {
+    if (held.current) {
+      held.current = false;
+      return;
     }
-  }
+    if (id === "cook") setSheet("cook");
+    else if (id === "hygiene") setSheet("hygiene");
+    else toggleSimple(id);
+  };
+  const clearHold = (): void => {
+    if (hold.current !== null) {
+      window.clearTimeout(hold.current);
+      hold.current = null;
+    }
+  };
+  const startHold = (id: HabitId): void => {
+    held.current = false;
+    clearHold();
+    hold.current = window.setTimeout(() => {
+      held.current = true;
+      setHeroTo(id);
+    }, 520);
+  };
+
+  const toggleTask = (id: string): void => {
+    setTasks((prev) => {
+      const list = (prev[todayKey] || []).map((t) => (t.id === id ? { ...t, done: !t.done } : t));
+      return { ...prev, [todayKey]: list };
+    });
+    buzz();
+  };
+  const addTask = (): void => {
+    const label = draft.trim();
+    if (!label) return;
+    setTasks((prev) => {
+      const list = (prev[todayKey] || []).concat([{ id: "local:" + newId(), label, done: false, source: "local" }]);
+      return { ...prev, [todayKey]: list };
+    });
+    setDraft("");
+    buzz();
+  };
+
+  const dateLabel = today.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const gridIds = HABIT_ORDER.filter((id) => id !== hero);
+
+  const renderIcon = (id: HabitId, size: number) => {
+    const I = ICONS[id];
+    return <I size={size} color={COLORS[id].accent} />;
+  };
+
+  const cardInner = (id: HabitId, heroCard: boolean) => {
+    const c = COLORS[id];
+    const done = isHabitDone(id, day);
+    const prog = habitProgress(id, day);
+    const hasMenu = id === "cook" || id === "hygiene";
+    return (
+      <>
+        <div className={heroCard ? "hero-top" : "tile-meta"} style={heroCard ? undefined : { alignItems: "flex-start" }}>
+          <div className={heroCard ? "hero-well" : "tile-well"} style={{ background: c.soft }}>
+            {renderIcon(id, heroCard ? 28 : 22)}
+          </div>
+          {heroCard ? <CheckBadge on={done} color={c.accent} size={34} /> : <CheckBadge on={done} color={c.accent} />}
+        </div>
+        <div>
+          {heroCard ? <p className="focus">Today's focus</p> : null}
+          <p className={heroCard ? "hero-name" : "tile-name"}>{LABELS[id]}</p>
+          {heroCard && prog ? (
+            <p className="hero-sub">
+              {prog.done} of {prog.total} done
+            </p>
+          ) : null}
+          {!heroCard ? (
+            <div className="tile-meta" style={{ marginTop: 8 }}>
+              <span className="prog">{prog ? prog.done + "/" + prog.total : ""}</span>
+              {hasMenu ? <IconChevron /> : null}
+            </div>
+          ) : null}
+          {heroCard && prog ? (
+            <div className="bar" style={{ marginTop: 14 }}>
+              <span style={{ width: (prog.done / prog.total) * 100 + "%", background: c.accent }} />
+            </div>
+          ) : null}
+        </div>
+      </>
+    );
+  };
+
+  const cardStyle = (id: HabitId, done: boolean): any => {
+    const c = COLORS[id];
+    return {
+      background: done ? "linear-gradient(180deg, " + c.soft + " 0%, #181B20 100%)" : undefined,
+      boxShadow: done ? "0 10px 28px " + c.soft + ", 0 0 0 1px " + c.accent + "55" : undefined,
+      borderColor: done ? c.accent + "66" : undefined,
+    };
+  };
 
   return (
-    <div
-      className="hb-root"
-      style={{
-        background: theme.bg.base,
-        color: theme.text.primary,
-        fontFamily: theme.font.family,
-        paddingTop: "calc(env(safe-area-inset-top, 0px) + 16px)",
-        paddingRight: "calc(env(safe-area-inset-right, 0px) + 16px)",
-        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 110px)",
-        paddingLeft: "calc(env(safe-area-inset-left, 0px) + 16px)",
-      }}
-    >
+    <div className="app">
       <style>{CSS}</style>
-      <div style={{ maxWidth: 560, margin: "0 auto" }}>
-        {crumbs}
-        {!storageOk ? (
-          <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 14, background: theme.fill.secondary, color: theme.text.secondary, fontSize: 13 }}>
-            Saving is turned off in this viewer, so check-offs and edits last until you close it.
-          </div>
-        ) : null}
-        {screen}
-        <div style={{ marginTop: 26, fontSize: 12, color: theme.text.tertiary, textAlign: "center" }}>
-          Mon to Fri are tracked. {storageOk ? "Saved on this device." : "Not saved."}
+      <header className="header">
+        <div>
+          <p className="kicker">Habits</p>
+          <h1 className="title">Today</h1>
+          <p className="date">{dateLabel}</p>
         </div>
+        <button className="icon-btn" aria-label="Choose emphasized habit" onClick={() => setSheet("hero")}>
+          <IconGear />
+        </button>
+      </header>
+
+      <button
+        className={"hero pressable" + (isHabitDone(hero, day) ? " done" : "")}
+        style={cardStyle(hero, isHabitDone(hero, day))}
+        onClick={() => onCardClick(hero)}
+        onPointerDown={() => startHold(hero)}
+        onPointerUp={clearHold}
+        onPointerLeave={clearHold}
+        onPointerCancel={clearHold}
+        onContextMenu={(e) => e.preventDefault()}
+        aria-pressed={isHabitDone(hero, day)}
+      >
+        <span className="hero-glow" style={{ background: COLORS[hero].accent }} />
+        {cardInner(hero, true)}
+      </button>
+
+      <div className="grid">
+        {gridIds.map((id) => (
+          <button
+            key={id}
+            className={"tile pressable" + (isHabitDone(id, day) ? " done" : "")}
+            style={cardStyle(id, isHabitDone(id, day))}
+            onClick={() => onCardClick(id)}
+            onPointerDown={() => startHold(id)}
+            onPointerUp={clearHold}
+            onPointerLeave={clearHold}
+            onPointerCancel={clearHold}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-pressed={isHabitDone(id, day)}
+            aria-label={LABELS[id]}
+          >
+            {cardInner(id, false)}
+          </button>
+        ))}
       </div>
 
-      {celebrate ? <Confetti key={celebrate} colors={config.map((s: Segment) => s.color)} /> : null}
+      <button className="fab" aria-label={"Today's tasks, " + openTasks + " open"} onClick={() => setSheet("tasks")}>
+        <IconList size={24} />
+        {openTasks > 0 ? <span className="badge">{openTasks > 9 ? "9+" : openTasks}</span> : null}
+      </button>
 
-      {undo ? (
+      {sheet === "cook" || sheet === "hygiene" || sheet === "brush" || sheet === "tasks" || sheet === "hero" ? (
         <div
-          key={undo.stamp}
-          className="hb-toast"
-          style={{
-            position: "fixed",
-            left: "calc(env(safe-area-inset-left, 0px) + 16px)",
-            right: "calc(env(safe-area-inset-right, 0px) + 16px)",
-            bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
-            maxWidth: 528,
-            margin: "0 auto",
-            zIndex: 45,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            padding: "8px 8px 8px 18px",
-            borderRadius: 20,
-            background: theme.fill.primary,
-            color: theme.text.onPrimary,
-            boxShadow: "0 10px 30px rgba(0,0,0,.28)",
-          }}
-        >
-          <span style={{ fontSize: 14, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {undo.wasDone ? "Unchecked" : "Done"}: {undo.label}
-          </span>
-          <button
-            className="hb-spring"
-            onClick={doUndo}
-            style={{ minHeight: 44, padding: "0 18px", borderRadius: 14, border: "none", background: "rgba(128,128,128,.28)", color: "inherit", fontSize: 15, fontWeight: 600 }}
-          >
-            Undo
-          </button>
+          className={"backdrop" + (sheet === "brush" ? " nested" : "")}
+          onClick={() => setSheet(sheet === "brush" ? "hygiene" : null)}
+        />
+      ) : null}
+
+      {sheet === "cook" ? (
+        <div className="sheet" role="dialog" aria-label="Cook">
+          <div className="handle" />
+          <div className="sheet-head">
+            <h2 className="sheet-title">Cook</h2>
+            <button className="sheet-close" onClick={() => setSheet(null)}>
+              Done
+            </button>
+          </div>
+          <div className="rows">
+            {COOK_ITEMS.map((item) => {
+              const on = day.cook[item.key];
+              return (
+                <button
+                  key={item.key}
+                  className={"row" + (on ? " done" : "")}
+                  onClick={() => {
+                    patchDay((d) => ({ ...d, cook: { ...d.cook, [item.key]: !d.cook[item.key] } }));
+                    buzz();
+                  }}
+                  aria-pressed={on}
+                >
+                  <CheckBadge on={on} color={COLORS.cook.accent} />
+                  <span className="row-label">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       ) : null}
 
-      {sheet}
+      {sheet === "hygiene" || sheet === "brush" ? (
+        <div className="sheet" role="dialog" aria-label="Hygiene">
+          <div className="handle" />
+          <div className="sheet-head">
+            <h2 className="sheet-title">Hygiene</h2>
+            <button className="sheet-close" onClick={() => setSheet(null)}>
+              Done
+            </button>
+          </div>
+          <div className="rows">
+            <button
+              className={"row" + (day.hygiene.shower ? " done" : "")}
+              onClick={() => {
+                patchDay((d) => ({ ...d, hygiene: { ...d.hygiene, shower: !d.hygiene.shower } }));
+                buzz();
+              }}
+              aria-pressed={day.hygiene.shower}
+            >
+              <CheckBadge on={day.hygiene.shower} color={COLORS.hygiene.accent} />
+              <span className="row-label">Shower</span>
+            </button>
+            <button className="row" onClick={() => setSheet("brush")} aria-label="Brush teeth">
+              <CheckBadge on={day.hygiene.brushAm && day.hygiene.brushPm} color={COLORS.hygiene.accent} />
+              <span className="row-label">
+                Brush teeth
+                <span className="row-note">
+                  {(day.hygiene.brushAm ? 1 : 0) + (day.hygiene.brushPm ? 1 : 0)} of 2
+                </span>
+              </span>
+              <IconChevron />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {sheet === "brush" ? (
+        <>
+          <div className="backdrop nested" onClick={() => setSheet("hygiene")} />
+          <div className="sheet nested" role="dialog" aria-label="Brush teeth">
+            <div className="handle" />
+            <div className="sheet-head">
+              <h2 className="sheet-title">Brush teeth</h2>
+              <button className="sheet-close" onClick={() => setSheet("hygiene")}>
+                Back
+              </button>
+            </div>
+            <div className="rows">
+              <button
+                className={"row" + (day.hygiene.brushAm ? " done" : "")}
+                onClick={() => {
+                  patchDay((d) => ({ ...d, hygiene: { ...d.hygiene, brushAm: !d.hygiene.brushAm } }));
+                  buzz();
+                }}
+                aria-pressed={day.hygiene.brushAm}
+              >
+                <CheckBadge on={day.hygiene.brushAm} color={COLORS.hygiene.accent} />
+                <span className="row-label">Morning</span>
+              </button>
+              <button
+                className={"row" + (day.hygiene.brushPm ? " done" : "")}
+                onClick={() => {
+                  patchDay((d) => ({ ...d, hygiene: { ...d.hygiene, brushPm: !d.hygiene.brushPm } }));
+                  buzz();
+                }}
+                aria-pressed={day.hygiene.brushPm}
+              >
+                <CheckBadge on={day.hygiene.brushPm} color={COLORS.hygiene.accent} />
+                <span className="row-label">Night</span>
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {sheet === "tasks" ? (
+        <div className="sheet" role="dialog" aria-label="Today's tasks">
+          <div className="handle" />
+          <div className="sheet-head">
+            <h2 className="sheet-title">Today's tasks</h2>
+            <button className="sheet-close" onClick={() => setSheet(null)}>
+              Done
+            </button>
+          </div>
+          <div className="rows">
+            {todayTasks.length === 0 ? <div className="empty">Nothing on the list yet. Add one below.</div> : null}
+            {todayTasks.map((t) => (
+              <button key={t.id} className={"row" + (t.done ? " done" : "")} onClick={() => toggleTask(t.id)} aria-pressed={t.done}>
+                <CheckBadge on={t.done} color="#FF453A" />
+                <span className="row-label" style={t.done ? { color: "#9A9AA3", textDecoration: "line-through" } : undefined}>
+                  {t.label}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="composer">
+            <input
+              aria-label="New task"
+              placeholder="Add a task"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") addTask();
+              }}
+            />
+            <button className="add-btn" onClick={addTask}>
+              Add
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {sheet === "hero" ? (
+        <div className="sheet" role="dialog" aria-label="Choose emphasized habit">
+          <div className="handle" />
+          <div className="sheet-head">
+            <h2 className="sheet-title">Emphasize</h2>
+            <button className="sheet-close" onClick={() => setSheet(null)}>
+              Done
+            </button>
+          </div>
+          <p style={{ margin: "0 0 12px", color: "var(--text-2)", fontSize: 15 }}>
+            The one on top is today's focus. You can also hold any card to change it.
+          </p>
+          <div className="rows">
+            {HABIT_ORDER.map((id) => {
+              const on = hero === id;
+              const c = COLORS[id];
+              const I = ICONS[id];
+              return (
+                <button
+                  key={id}
+                  className={"row" + (on ? " done" : "")}
+                  onClick={() => {
+                    setHeroTo(id);
+                    setSheet(null);
+                  }}
+                  aria-pressed={on}
+                >
+                  <span className="tile-well" style={{ background: c.soft, width: 36, height: 36, borderRadius: 12 }}>
+                    <I size={20} color={c.accent} />
+                  </span>
+                  <span className="row-label">{LABELS[id]}</span>
+                  {on ? <CheckBadge on color={c.accent} /> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {toast ? <div className="toast">{toast}</div> : null}
     </div>
   );
 }

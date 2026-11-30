@@ -1,13 +1,13 @@
 {
   "name": "Habits",
   "short_name": "Habits",
-  "description": "Weekday habit tracker",
+  "description": "Daily habits",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0E0E10",
-  "theme_color": "#0E0E10",
+  "background_color": "#0B0C0E",
+  "theme_color": "#0B0C0E",
   "icons": [
     {
       "src": "./icon-192.png",
