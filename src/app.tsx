@@ -107,6 +107,8 @@ const DEFAULT_SEGMENTS: Segment[] = [
 
 const KEY_LOG = "raphael-weekday-habits-v1";
 const KEY_CONFIG = "raphael-weekday-habits-config-v2";
+const KEY_MIGRATION = "raphael-weekday-habits-migration-v3";
+const TRACKING_START_DATE = "2026-11-29";
 const ACCENT = "#2F6FED";
 const PERFECT = "#12B886";
 const FIRE = "#FF4A12";
@@ -181,16 +183,33 @@ function writeStore(key: string, value: string): boolean {
 function cloneDefaults(): Segment[] {
   return JSON.parse(JSON.stringify(DEFAULT_SEGMENTS)) as Segment[];
 }
+function migrateLog(log: Log): Log {
+  const next: Log = {};
+  Object.keys(log).forEach((k: string) => {
+    if (k >= TRACKING_START_DATE) next[k] = log[k];
+  });
+  return next;
+}
 function loadLog(): Log {
   try {
     const raw = readStore(KEY_LOG);
     if (raw) {
       const p = JSON.parse(raw) as Log;
-      if (p && typeof p === "object") return p;
+      if (p && typeof p === "object") {
+        const cleaned = migrateLog(p);
+        const already = readStore(KEY_MIGRATION) === TRACKING_START_DATE;
+        const dropped = Object.keys(cleaned).length !== Object.keys(p).length;
+        if (!already || dropped) {
+          writeStore(KEY_LOG, JSON.stringify(cleaned));
+          writeStore(KEY_MIGRATION, TRACKING_START_DATE);
+        }
+        return cleaned;
+      }
     }
   } catch {
     /* corrupt value: start fresh */
   }
+  writeStore(KEY_MIGRATION, TRACKING_START_DATE);
   return {};
 }
 function loadConfig(): Segment[] {
@@ -243,20 +262,23 @@ const DOW3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /* ---------- streak maths ---------- */
 function currentRun(has: (d: Date) => boolean, today: Date): number {
   let cur = lastWeekdayOnOrBefore(today);
-  if (isWeekday(today) && !has(cur)) cur = prevWeekday(cur);
+  if (keyOf(cur) < TRACKING_START_DATE) return 0;
+  if (isWeekday(today) && !has(cur)) {
+    cur = prevWeekday(cur);
+    if (keyOf(cur) < TRACKING_START_DATE) return 0;
+  }
   let n = 0;
-  while (has(cur) && n < 4000) {
+  while (keyOf(cur) >= TRACKING_START_DATE && has(cur) && n < 4000) {
     n += 1;
     cur = prevWeekday(cur);
   }
   return n;
 }
 function bestRun(has: (d: Date) => boolean, log: Log, today: Date): number {
-  const keys = Object.keys(log).sort();
-  if (keys.length === 0) return 0;
   const endKey = keyOf(lastWeekdayOnOrBefore(today));
+  if (endKey < TRACKING_START_DATE) return 0;
   const todayKey = keyOf(today);
-  let d = parseKey(keys[0]);
+  let d = parseKey(TRACKING_START_DATE);
   let best = 0;
   let run = 0;
   let guard = 0;
@@ -273,6 +295,15 @@ function bestRun(has: (d: Date) => boolean, log: Log, today: Date): number {
     guard += 1;
   }
   return best;
+}
+function displayDay(today: Date): Date {
+  if (isWeekday(today) && keyOf(today) >= TRACKING_START_DATE) return today;
+  const prev = lastWeekdayOnOrBefore(today);
+  if (keyOf(prev) >= TRACKING_START_DATE) return prev;
+  return today;
+}
+function isUntracked(k: string, todayKey: string): boolean {
+  return k > todayKey || k < TRACKING_START_DATE;
 }
 
 function newId(): string {
@@ -823,7 +854,7 @@ function App() {
   }, [confirm]);
 
   const editable = isWeekday(today);
-  const shownDay = lastWeekdayOnOrBefore(today);
+  const shownDay = displayDay(today);
   const shownKey = keyOf(shownDay);
   const doneSet = new Set<string>(log[shownKey] || []);
 
@@ -985,7 +1016,7 @@ function App() {
             </span>,
             ...weekCols.map((d: Date) => {
               const k = keyOf(d);
-              const future = k > todayKey;
+              const future = isUntracked(k, todayKey);
               const set = log[k] || [];
               const n = ids.filter((id: string) => set.indexOf(id) >= 0).length;
               const full = ids.length > 0 && n === ids.length;
@@ -1020,7 +1051,7 @@ function App() {
         <span style={{ fontSize: 13, color: theme.text.secondary, fontWeight: 600 }}>Perfect day</span>
         {weekCols.map((d: Date) => {
           const k = keyOf(d);
-          const future = k > todayKey;
+          const future = isUntracked(k, todayKey);
           const ok = !future && hasPerfect(d);
           return (
             <span key={"p" + k} style={{ display: "flex", justifyContent: "center" }}>
@@ -1337,10 +1368,13 @@ function App() {
       const cur = currentRun(has, today);
       const best = bestRun(has, log, today);
       const days: Date[] = [];
-      let d = shownDay;
-      for (let i = 0; i < 14; i++) {
-        days.unshift(d);
-        d = prevWeekday(d);
+      let d = lastWeekdayOnOrBefore(today);
+      if (keyOf(d) >= TRACKING_START_DATE) {
+        for (let i = 0; i < 14; i++) {
+          if (keyOf(d) < TRACKING_START_DATE) break;
+          days.unshift(d);
+          d = prevWeekday(d);
+        }
       }
       const hits = days.filter((x: Date) => has(x)).length;
       sheet = (
@@ -1372,7 +1406,7 @@ function App() {
               {[
                 { k: "Streak", v: String(cur) },
                 { k: "Best", v: String(best) },
-                { k: "Last 14", v: hits + "/14" },
+                { k: days.length === 14 ? "Last 14" : "Since start", v: hits + "/" + days.length },
               ].map((t: { k: string; v: string }) => (
                 <div key={t.k} style={{ borderRadius: 18, background: theme.fill.secondary, padding: "12px 14px" }}>
                   <div style={{ fontSize: 12, color: theme.text.secondary }}>{t.k}</div>
@@ -1380,7 +1414,7 @@ function App() {
                 </div>
               ))}
             </div>
-            <div style={{ marginTop: 16, fontSize: 13, color: theme.text.secondary }}>Last 14 weekdays</div>
+            <div style={{ marginTop: 16, fontSize: 13, color: theme.text.secondary }}>{days.length === 14 ? "Last 14 weekdays" : "Weekdays since Nov 29"}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: "10px 4px", marginTop: 10 }}>
               {days.map((x: Date) => {
                 const k = keyOf(x);
