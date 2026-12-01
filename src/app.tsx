@@ -10,7 +10,11 @@ import { createRoot } from "react-dom/client";
 const KEY_DAYS = "habits-v2-days";
 const KEY_HERO = "habits-v2-hero";
 const KEY_TASKS = "habits-v2-tasks";
+const KEY_SPENDS = "habits-v2-spends";
+const KEY_GOAL = "habits-v2-goal";
 const TRACKING_START = "2026-11-30";
+const DAY_PAY = 10;
+const EARN_GREEN = "#3DCF7A";
 
 type HabitId = "gym" | "cook" | "hygiene" | "steps" | "pray";
 type CookKey = "breakfast" | "lunch" | "dinner";
@@ -24,7 +28,9 @@ type DayLog = {
 type TaskItem = { id: string; label: string; done: boolean; source: "steve" | "local" };
 type DayMap = Record<string, DayLog>;
 type TaskMap = Record<string, TaskItem[]>;
-type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | null;
+type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | "earn" | "goal" | "spend" | null;
+type Spend = { id: string; date: string; amount: number; note: string };
+type Goal = { name: string; amount: number };
 
 const HABIT_ORDER: HabitId[] = ["gym", "cook", "hygiene", "steps", "pray"];
 
@@ -92,6 +98,42 @@ function habitProgress(id: HabitId, d: DayLog): { done: number; total: number } 
   if (id === "cook") return { done: cookDone(d), total: 3 };
   if (id === "hygiene") return { done: hygDone(d), total: 3 };
   return null;
+}
+function habitsDoneCount(d: DayLog): number {
+  return HABIT_ORDER.filter((id) => isHabitDone(id, d)).length;
+}
+function isDayComplete(d: DayLog | undefined): boolean {
+  if (!d) return false;
+  return HABIT_ORDER.every((id) => isHabitDone(id, d));
+}
+function parseKey(k: string): Date {
+  const p = k.split("-").map((n) => parseInt(n, 10));
+  return new Date(p[0], p[1] - 1, p[2]);
+}
+function eachDate(from: string, to: string): string[] {
+  const keys: string[] = [];
+  const d = parseKey(from);
+  const end = parseKey(to);
+  if (d.getTime() > end.getTime()) return keys;
+  while (d.getTime() <= end.getTime()) {
+    keys.push(keyOf(d));
+    d.setDate(d.getDate() + 1);
+  }
+  return keys;
+}
+function prettyDate(k: string): string {
+  return parseKey(k).toLocaleDateString("en-US", { month: "long", day: "numeric" });
+}
+function money(n: number): string {
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  const body = Number.isInteger(abs) ? String(abs) : abs.toFixed(2);
+  return sign + "$" + body;
+}
+function parseMoney(s: string): number | null {
+  const n = parseFloat(s.replace(/[^0-9.]/g, ""));
+  if (!isFinite(n) || n <= 0) return null;
+  return Math.round(n * 100) / 100;
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -164,12 +206,16 @@ input { font-family: inherit; font-size: 16px; }
   position: relative;
 }
 .header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto auto;
+  column-gap: 10px;
+  align-items: start;
   margin-bottom: 22px;
 }
+.kicker { grid-column: 1; grid-row: 1; }
+.title { grid-column: 1; grid-row: 2; }
+.date { grid-column: 1; grid-row: 3; }
 .kicker {
   font-size: 13px;
   font-weight: 600;
@@ -192,6 +238,7 @@ input { font-family: inherit; font-size: 16px; }
   font-weight: 500;
 }
 .icon-btn {
+  grid-column: 3; grid-row: 1;
   width: 44px; height: 44px;
   border-radius: 14px;
   border: 1px solid var(--line);
@@ -388,10 +435,171 @@ input { font-family: inherit; font-size: 16px; }
 }
 @keyframes toast { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
 
+.earn-chip-wrap {
+  grid-column: 2; grid-row: 1 / 4;
+  align-self: center;
+  position: relative;
+  justify-self: end;
+}
+.earn-chip {
+  min-width: 86px;
+  padding: 8px 12px 7px;
+  border-radius: 16px;
+  background: radial-gradient(120% 140% at 50% 0%, rgba(61,207,122,.18), var(--card) 64%);
+  border: 1px solid rgba(61,207,122,.34);
+  box-shadow: 0 0 18px rgba(61,207,122,.22), 0 6px 16px rgba(0,0,0,.18);
+  text-align: left;
+  display: block;
+}
+.earn-chip.open {
+  border-color: rgba(61,207,122,.6);
+  box-shadow: 0 0 24px rgba(61,207,122,.32), 0 6px 16px rgba(0,0,0,.18);
+}
+.earn-chip.pop { animation: earn-pop 620ms var(--spring); }
+@keyframes earn-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+.earn-k {
+  margin: 0;
+  font-size: 10px; font-weight: 600; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--text-3);
+}
+.earn-amt {
+  margin: 1px 0 0;
+  font-size: 22px; font-weight: 700; letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums; line-height: 1.1;
+  color: #3DCF7A;
+  text-shadow: 0 0 16px rgba(61,207,122,.65), 0 0 2px rgba(61,207,122,.4);
+}
+.earn-plus {
+  position: absolute; left: 50%; top: -2px;
+  transform: translate(-50%, 0);
+  color: #3DCF7A; font-weight: 800; font-size: 15px; letter-spacing: -.02em;
+  text-shadow: 0 0 12px rgba(61,207,122,.9);
+  animation: plus-fly 1100ms var(--ease) forwards;
+  pointer-events: none; white-space: nowrap; z-index: 5;
+}
+@keyframes plus-fly {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(.85); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -30px) scale(1); }
+}
+.earn-dot {
+  position: absolute; left: 50%; top: 50%;
+  width: 7px; height: 7px; border-radius: 50%;
+  animation: earn-dot 820ms var(--ease) forwards;
+  pointer-events: none; z-index: 4;
+}
+@keyframes earn-dot {
+  0% { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.35); }
+}
+
+.goal-block { text-align: center; margin: 2px 0 12px; }
+.ring-wrap { width: 148px; height: 148px; margin: 0 auto 10px; position: relative; }
+.ring-center {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+.ring-amt {
+  margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums; line-height: 1; color: #3DCF7A;
+  text-shadow: 0 0 16px rgba(61,207,122,.55);
+}
+.ring-of { margin: 3px 0 0; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.goal-name-row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.goal-name { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
+.edit-btn {
+  font-size: 13px; font-weight: 650; color: var(--text);
+  color: #D4B15A;
+  padding: 4px 8px; border-radius: 8px; background: rgba(212,177,90,.12);
+}
+.goal-sub { margin: 4px 0 0; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.stats {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;
+  margin: 0 0 12px;
+}
+.stat {
+  background: rgba(255,255,255,.04);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 8px 8px 9px;
+  text-align: center;
+}
+.stat b { display: block; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.stat b.earn { color: #3DCF7A; text-shadow: 0 0 10px rgba(61,207,122,.4); }
+.stat span { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.spend-btn, .primary-btn {
+  width: 100%; height: 44px; border-radius: 14px;
+  background: #F4F4F5; color: #111;
+  font-size: 15px; font-weight: 650;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  flex-shrink: 0;
+}
+.spend-btn:active, .primary-btn:active { transform: scale(.96); }
+.spend-btn:disabled, .primary-btn:disabled { opacity: .45; transform: none; }
+.ledger { display: flex; flex-direction: column; gap: 7px; margin-top: 14px; overflow: auto; }
+.led {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 52px; padding: 8px 12px;
+  border-radius: 16px; background: var(--card); border: 1px solid var(--line);
+}
+.led.today { background: var(--bg-elev); }
+.led-mark {
+  width: 34px; height: 34px; border-radius: 11px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; flex-shrink: 0;
+}
+.led-mark.plus { background: rgba(61,207,122,.18); color: #3DCF7A; }
+.led-mark.minus { background: rgba(255,69,58,.16); color: #FF7A73; }
+.led-mark.wait { background: rgba(255,255,255,.06); color: var(--text-3); }
+.led-body { flex: 1; min-width: 0; }
+.led-title { margin: 0; font-size: 15px; font-weight: 650; }
+.led-note { margin: 2px 0 0; font-size: 12px; font-weight: 500; color: var(--text-3); }
+.led-amt { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.led-amt.plus { color: #3DCF7A; }
+.led-amt.minus { color: #FF7A73; }
+.led-amt.wait { color: var(--text-3); }
+.led-bal { display: block; text-align: right; font-size: 11px; font-weight: 600; color: var(--text-3); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.field-label { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.field-label:first-of-type { margin-top: 2px; }
+.field {
+  width: 100%; height: 48px; padding: 0 14px;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--bg-elev);
+  color: var(--text); font-size: 16px; font-weight: 550;
+  outline: none; font-variant-numeric: tabular-nums;
+}
+.field:focus { border-color: var(--line-strong); }
+.hint-card {
+  margin: 16px 0 18px;
+  border-radius: 20px;
+  border: 1px solid rgba(212,177,90,.28);
+  background: linear-gradient(180deg, rgba(212,177,90,.14) 0%, #181B20 100%);
+  padding: 14px 16px;
+  display: flex; align-items: center; gap: 14px;
+}
+.hint-copy { flex: 1; min-width: 0; }
+.hint-days { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.03em; line-height: 1.15; }
+.hint-sub { margin: 4px 0 0; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.mini-ring { flex-shrink: 0; position: relative; width: 72px; height: 72px; }
+.mini-center {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; letter-spacing: -.02em; color: #D4B15A;
+}
+.ghost-btn {
+  width: 100%; margin-top: 10px; height: 40px;
+  font-size: 14px; font-weight: 600; color: var(--text-3);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .hero, .tile, .row, .chip, .fab, .add-btn, .icon-btn, .sheet-close, .bar > span, .hero-glow { transition: none !important; }
-  .sheet, .backdrop, .toast, .check.pop { animation: none !important; }
-  .pressable:active, .fab:active, .icon-btn:active, .row:active, .add-btn:active { transform: none; }
+  .hero, .tile, .row, .chip, .fab, .add-btn, .icon-btn, .sheet-close, .bar > span, .hero-glow, .earn-chip, .spend-btn, .primary-btn { transition: none !important; }
+  .sheet, .backdrop, .toast, .check.pop, .earn-chip.pop, .earn-plus, .earn-dot { animation: none !important; }
+  .pressable:active, .fab:active, .icon-btn:active, .row:active, .add-btn:active, .spend-btn:active, .primary-btn:active { transform: none; }
+  .earn-plus, .earn-dot { display: none; }
 }
 `;
 
@@ -474,6 +682,89 @@ function IconChevron() {
     </svg>
   );
 }
+function IconPlus({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(value);
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce || shown === value) {
+      setShown(value);
+      return;
+    }
+    const from = shown;
+    const t0 = performance.now();
+    const dur = 560;
+    let raf = 0;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const raw = from + (value - from) * eased;
+      const next = Number.isInteger(value) && Number.isInteger(from) ? Math.round(raw) : Math.round(raw * 100) / 100;
+      setShown(next);
+      if (p < 1) raf = requestAnimationFrame(tick);
+      else setShown(value);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{money(shown)}</>;
+}
+
+const BURST_DOTS: { dx: string; dy: string; color: string }[] = [
+  { dx: "18px", dy: "-28px", color: "#3DCF7A" },
+  { dx: "-20px", dy: "-24px", color: "#D4B15A" },
+  { dx: "28px", dy: "-8px", color: "#8B84F0" },
+  { dx: "-30px", dy: "-4px", color: "#3DB8C8" },
+  { dx: "10px", dy: "-36px", color: "#E8A03D" },
+  { dx: "-8px", dy: "-34px", color: "#3DCF7A" },
+  { dx: "26px", dy: "16px", color: "#D4B15A" },
+  { dx: "-24px", dy: "18px", color: "#8B84F0" },
+  { dx: "34px", dy: "4px", color: "#3DCF7A" },
+  { dx: "-16px", dy: "8px", color: "#E8A03D" },
+];
+
+function EarnBurst() {
+  return (
+    <>
+      <span className="earn-plus">+$10</span>
+      {BURST_DOTS.map((d, i) => (
+        <span key={i} className="earn-dot" style={{ background: d.color, ["--dx" as any]: d.dx, ["--dy" as any]: d.dy, animationDelay: i * 18 + "ms" }} />
+      ))}
+    </>
+  );
+}
+
+function GoalRing({ size, value, total, stroke }: { size: number; value: number; total: number; stroke: number }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const pct = total > 0 ? Math.max(0, Math.min(1, value / total)) : 0;
+  const dash = c * pct;
+  return (
+    <svg width={size} height={size} viewBox={"0 0 " + size + " " + size} aria-hidden="true">
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth={stroke} />
+      {pct > 0 ? (
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="#D4B15A"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={dash + " " + (c - dash)}
+          transform={"rotate(-90 " + size / 2 + " " + size / 2 + ")"}
+        />
+      ) : null}
+    </svg>
+  );
+}
 const ICONS: Record<HabitId, (p: { size?: number; color?: string }) => any> = {
   gym: IconGym,
   cook: IconCook,
@@ -511,8 +802,17 @@ function App() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [toast, setToast] = useState<string>("");
   const [draft, setDraft] = useState<string>("");
+  const [spends, setSpends] = useState<Spend[]>(() => readJson<Spend[]>(KEY_SPENDS, []));
+  const [goal, setGoal] = useState<Goal | null>(() => readJson<Goal | null>(KEY_GOAL, null));
+  const [celebrate, setCelebrate] = useState(false);
+  const [spendAmount, setSpendAmount] = useState("");
+  const [spendNote, setSpendNote] = useState("");
+  const [goalName, setGoalName] = useState("");
+  const [goalPrice, setGoalPrice] = useState("");
   const hold = useRef<number | null>(null);
   const held = useRef(false);
+  const prevComplete = useRef(false);
+  const celebrateReady = useRef(false);
 
   const day: DayLog = days[todayKey] || emptyDay();
   const todayTasks: TaskItem[] = tasks[todayKey] || [];
@@ -521,6 +821,8 @@ function App() {
   useEffect(() => writeJson(KEY_DAYS, days), [days]);
   useEffect(() => writeJson(KEY_HERO, hero), [hero]);
   useEffect(() => writeJson(KEY_TASKS, tasks), [tasks]);
+  useEffect(() => writeJson(KEY_SPENDS, spends), [spends]);
+  useEffect(() => writeJson(KEY_GOAL, goal), [goal]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setToday(new Date()), msUntilMidnight(new Date()) + 250);
@@ -532,6 +834,22 @@ function App() {
     const t = window.setTimeout(() => setToast(""), 1800);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (!celebrate) return;
+    const t = window.setTimeout(() => setCelebrate(false), 1200);
+    return () => window.clearTimeout(t);
+  }, [celebrate]);
+
+  const todayComplete = isDayComplete(day);
+  useEffect(() => {
+    if (celebrateReady.current && todayComplete && !prevComplete.current) {
+      setCelebrate(true);
+      buzz(24);
+    }
+    prevComplete.current = todayComplete;
+    celebrateReady.current = true;
+  }, [todayComplete]);
 
   useEffect(() => {
     let cancelled = false;
@@ -623,6 +941,90 @@ function App() {
     buzz();
   };
 
+  const pot = useMemo(() => {
+    type Ev = { kind: "earn" | "spend" | "today"; date: string; amount: number; note: string; id: string; balance: number };
+    const events: Ev[] = [];
+    for (const k of eachDate(TRACKING_START, todayKey)) {
+      if (isDayComplete(days[k])) {
+        events.push({ kind: "earn", date: k, amount: DAY_PAY, note: "All 5 habits done", id: "earn:" + k, balance: 0 });
+      }
+    }
+    spends.forEach((s) => {
+      if (!s || typeof s.amount !== "number" || s.amount <= 0) return;
+      if (s.date < TRACKING_START) return;
+      events.push({ kind: "spend", date: s.date, amount: s.amount, note: s.note || "Spend", id: s.id, balance: 0 });
+    });
+    events.sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      if (a.kind === b.kind) return 0;
+      return a.kind === "earn" ? -1 : 1;
+    });
+    let bal = 0;
+    let earned = 0;
+    let spent = 0;
+    events.forEach((e) => {
+      if (e.kind === "earn") {
+        earned += e.amount;
+        bal += e.amount;
+      } else {
+        spent += e.amount;
+        bal -= e.amount;
+      }
+      e.balance = bal;
+    });
+    const list = events.slice().reverse();
+    if (!isDayComplete(days[todayKey])) {
+      const done = habitsDoneCount(days[todayKey] || emptyDay());
+      list.unshift({
+        kind: "today",
+        date: todayKey,
+        amount: 0,
+        note: done + " of 5 done · $10 waiting",
+        id: "today:" + todayKey,
+        balance: bal,
+      });
+    }
+    return { earned, spent, available: earned - spent, events: list };
+  }, [days, spends, todayKey]);
+
+  const openGoalSheet = (): void => {
+    setGoalName(goal ? goal.name : "");
+    setGoalPrice(goal ? String(goal.amount) : "");
+    setSheet("goal");
+  };
+  const saveGoal = (): void => {
+    const name = goalName.trim();
+    const amount = parseMoney(goalPrice);
+    if (!name || !amount) return;
+    setGoal({ name, amount });
+    setSheet("earn");
+    buzz(16);
+  };
+  const clearGoal = (): void => {
+    setGoal(null);
+    setSheet("earn");
+    buzz();
+  };
+  const addSpend = (): void => {
+    const amount = parseMoney(spendAmount);
+    if (!amount) return;
+    if (amount > pot.available + 1e-9) {
+      setToast("That's more than you have in the pot");
+      return;
+    }
+    const rec: Spend = {
+      id: "s" + newId(),
+      date: todayKey,
+      amount,
+      note: spendNote.trim() || "Spend",
+    };
+    setSpends((prev) => prev.concat([rec]));
+    setSpendAmount("");
+    setSpendNote("");
+    setSheet("earn");
+    buzz(16);
+  };
+
   const dateLabel = today.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   const gridIds = HABIT_ORDER.filter((id) => id !== hero);
 
@@ -681,10 +1083,25 @@ function App() {
     <div className="app">
       <style>{CSS}</style>
       <header className="header">
-        <div>
-          <p className="kicker">Habits</p>
-          <h1 className="title">Today</h1>
-          <p className="date">{dateLabel}</p>
+        <p className="kicker">Habits</p>
+        <h1 className="title">Today</h1>
+        <p className="date">{dateLabel}</p>
+        <div className="earn-chip-wrap">
+          <button
+            className={
+              "earn-chip pressable" +
+              (sheet === "earn" || sheet === "goal" || sheet === "spend" ? " open" : "") +
+              (celebrate ? " pop" : "")
+            }
+            onClick={() => setSheet("earn")}
+            aria-label={"Earnings, " + money(pot.available) + " available"}
+          >
+            <p className="earn-k">Earnings</p>
+            <p className="earn-amt">
+              <CountUp value={pot.available} />
+            </p>
+          </button>
+          {celebrate ? <EarnBurst /> : null}
         </div>
         <button className="icon-btn" aria-label="Choose emphasized habit" onClick={() => setSheet("hero")}>
           <IconGear />
@@ -731,10 +1148,19 @@ function App() {
         {openTasks > 0 ? <span className="badge">{openTasks > 9 ? "9+" : openTasks}</span> : null}
       </button>
 
-      {sheet === "cook" || sheet === "hygiene" || sheet === "brush" || sheet === "tasks" || sheet === "hero" ? (
+      {sheet === "cook" ||
+      sheet === "hygiene" ||
+      sheet === "brush" ||
+      sheet === "tasks" ||
+      sheet === "hero" ||
+      sheet === "earn" ||
+      sheet === "goal" ||
+      sheet === "spend" ? (
         <div
-          className={"backdrop" + (sheet === "brush" ? " nested" : "")}
-          onClick={() => setSheet(sheet === "brush" ? "hygiene" : null)}
+          className={"backdrop" + (sheet === "brush" || sheet === "goal" || sheet === "spend" ? " nested" : "")}
+          onClick={() =>
+            setSheet(sheet === "brush" ? "hygiene" : sheet === "goal" || sheet === "spend" ? "earn" : null)
+          }
         />
       ) : null}
 
@@ -917,6 +1343,210 @@ function App() {
             })}
           </div>
         </div>
+      ) : null}
+
+      {sheet === "earn" || sheet === "goal" || sheet === "spend" ? (
+        <div className="sheet" role="dialog" aria-label="Earnings">
+          <div className="handle" />
+          <div className="sheet-head">
+            <h2 className="sheet-title">Earnings</h2>
+            <button className="sheet-close" onClick={() => setSheet(null)}>
+              Done
+            </button>
+          </div>
+
+          <div className="goal-block">
+            <div className="ring-wrap">
+              <GoalRing size={148} value={pot.available} total={goal ? goal.amount : 0} stroke={12} />
+              <div className="ring-center">
+                <p className="ring-amt">
+                  <CountUp value={pot.available} />
+                </p>
+                <p className="ring-of">{goal ? "of " + money(goal.amount) : "available"}</p>
+              </div>
+            </div>
+            {goal ? (
+              <>
+                <div className="goal-name-row">
+                  <p className="goal-name">{goal.name}</p>
+                  <button className="edit-btn" onClick={openGoalSheet}>
+                    Edit goal
+                  </button>
+                </div>
+                <p className="goal-sub">
+                  {Math.round(Math.max(0, Math.min(1, pot.available / goal.amount)) * 100)}%
+                  {pot.available >= goal.amount
+                    ? " · you can afford this"
+                    : " · " + Math.ceil((goal.amount - pot.available) / DAY_PAY) + " more perfect days"}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="goal-name-row">
+                  <button className="edit-btn" onClick={openGoalSheet}>
+                    Set a goal
+                  </button>
+                </div>
+                <p className="goal-sub">Save toward something you want</p>
+              </>
+            )}
+          </div>
+
+          <div className="stats">
+            <div className="stat">
+              <span>Available</span>
+              <b className="earn">{money(pot.available)}</b>
+            </div>
+            <div className="stat">
+              <span>Earned</span>
+              <b>{money(pot.earned)}</b>
+            </div>
+            <div className="stat">
+              <span>Spent</span>
+              <b>{money(pot.spent)}</b>
+            </div>
+          </div>
+
+          <button className="spend-btn" onClick={() => setSheet("spend")} disabled={pot.available <= 0}>
+            <IconPlus />
+            Spend
+          </button>
+
+          <div className="ledger">
+            {pot.events.length === 0 ? <div className="empty">Complete all 5 habits to earn $10.</div> : null}
+            {pot.events.map((e) => (
+              <div key={e.id} className={"led" + (e.kind === "today" ? " today" : "")}>
+                <div className={"led-mark " + (e.kind === "earn" ? "plus" : e.kind === "spend" ? "minus" : "wait")}>
+                  {e.kind === "earn" ? "+$" : e.kind === "spend" ? "−$" : "··"}
+                </div>
+                <div className="led-body">
+                  <p className="led-title">{e.kind === "today" ? "Today" : e.kind === "spend" ? e.note : prettyDate(e.date)}</p>
+                  <p className="led-note">
+                    {e.kind === "today" ? e.note : e.kind === "spend" ? prettyDate(e.date) : e.note}
+                  </p>
+                </div>
+                <div>
+                  <div className={"led-amt " + (e.kind === "earn" ? "plus" : e.kind === "spend" ? "minus" : "wait")}>
+                    {e.kind === "today" ? money(0) : (e.kind === "spend" ? "−" : "+") + money(e.amount)}
+                  </div>
+                  <span className="led-bal">{money(e.balance)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {sheet === "spend" ? (
+        <>
+          <div className="backdrop nested" onClick={() => setSheet("earn")} />
+          <div className="sheet nested" role="dialog" aria-label="Log a spend">
+            <div className="handle" />
+            <div className="sheet-head">
+              <h2 className="sheet-title">Log a spend</h2>
+              <button className="sheet-close" onClick={() => setSheet("earn")}>
+                Back
+              </button>
+            </div>
+            <p className="field-label">Amount</p>
+            <input
+              className="field"
+              aria-label="Spend amount"
+              inputMode="decimal"
+              placeholder="$0"
+              value={spendAmount}
+              onChange={(e) => setSpendAmount(e.target.value)}
+            />
+            <p className="field-label">What did you buy?</p>
+            <input
+              className="field"
+              aria-label="Spend note"
+              placeholder="Golf balls"
+              value={spendNote}
+              onChange={(e) => setSpendNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") addSpend();
+              }}
+            />
+            <p className="goal-sub" style={{ margin: "12px 0 16px" }}>
+              {money(pot.available)} available
+            </p>
+            <button className="primary-btn" onClick={addSpend} disabled={!parseMoney(spendAmount)}>
+              Spend
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {sheet === "goal" ? (
+        <>
+          <div className="backdrop nested" onClick={() => setSheet("earn")} />
+          <div className="sheet nested" role="dialog" aria-label="Set a goal">
+            <div className="handle" />
+            <div className="sheet-head">
+              <h2 className="sheet-title">Set a goal</h2>
+              <button className="sheet-close" onClick={() => setSheet("earn")}>
+                Cancel
+              </button>
+            </div>
+            <p className="field-label">What are you saving for?</p>
+            <input
+              className="field"
+              aria-label="Goal name"
+              placeholder="Golf driver"
+              value={goalName}
+              onChange={(e) => setGoalName(e.target.value)}
+            />
+            <p className="field-label">How much does it cost?</p>
+            <input
+              className="field"
+              aria-label="Goal price"
+              inputMode="decimal"
+              placeholder="$200"
+              value={goalPrice}
+              onChange={(e) => setGoalPrice(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveGoal();
+              }}
+            />
+            {parseMoney(goalPrice) ? (
+              <div className="hint-card">
+                <div className="mini-ring">
+                  <GoalRing size={72} value={pot.available} total={parseMoney(goalPrice) || 0} stroke={7} />
+                  <div className="mini-center">
+                    {Math.round(Math.max(0, Math.min(1, pot.available / (parseMoney(goalPrice) || 1))) * 100)}%
+                  </div>
+                </div>
+                <div className="hint-copy">
+                  <p className="hint-days">{Math.ceil((parseMoney(goalPrice) || 0) / DAY_PAY)} perfect days</p>
+                  <p className="hint-sub">
+                    {pot.available <= 0
+                      ? "at $10 a day."
+                      : pot.available >= (parseMoney(goalPrice) || 0)
+                        ? "You already have enough for this."
+                        : "at $10 a day. You already have " +
+                          money(pot.available) +
+                          ", so that's " +
+                          Math.ceil(((parseMoney(goalPrice) || 0) - pot.available) / DAY_PAY) +
+                          " more days to go."}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="hint-sub" style={{ margin: "16px 0 18px" }}>
+                At $10 a day, the number of perfect days will show up here.
+              </p>
+            )}
+            <button className="primary-btn" onClick={saveGoal} disabled={!goalName.trim() || !parseMoney(goalPrice)}>
+              Set goal
+            </button>
+            {goal ? (
+              <button className="ghost-btn" onClick={clearGoal}>
+                Remove goal
+              </button>
+            ) : null}
+          </div>
+        </>
       ) : null}
 
       {toast ? <div className="toast">{toast}</div> : null}
