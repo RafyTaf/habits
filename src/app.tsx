@@ -28,7 +28,7 @@ type DayLog = {
 type TaskItem = { id: string; label: string; done: boolean; source: "steve" | "local" };
 type DayMap = Record<string, DayLog>;
 type TaskMap = Record<string, TaskItem[]>;
-type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | "earn" | "goal" | "spend" | null;
+type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | "earn" | "goal" | "spend" | "menu" | "history" | null;
 type Spend = { id: string; date: string; amount: number; note: string };
 type Goal = { name: string; amount: number };
 
@@ -595,6 +595,23 @@ input { font-family: inherit; font-size: 16px; }
   font-size: 14px; font-weight: 600; color: var(--text-3);
 }
 
+.back-day {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: -6px 0 14px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  font-size: 14px; font-weight: 650;
+}
+.back-day:active { transform: scale(.98); }
+.back-day span { color: var(--text-2); font-weight: 600; }
+.hist-meta { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text-2); flex-shrink: 0; }
+.hist-meta.plus { color: #3DCF7A; }
+
 @media (prefers-reduced-motion: reduce) {
   .hero, .tile, .row, .chip, .fab, .add-btn, .icon-btn, .sheet-close, .bar > span, .hero-glow, .earn-chip, .spend-btn, .primary-btn { transition: none !important; }
   .sheet, .backdrop, .toast, .check.pop, .earn-chip.pop, .earn-plus, .earn-dot { animation: none !important; }
@@ -809,13 +826,16 @@ function App() {
   const [spendNote, setSpendNote] = useState("");
   const [goalName, setGoalName] = useState("");
   const [goalPrice, setGoalPrice] = useState("");
+  const [viewKey, setViewKey] = useState<string | null>(null);
   const hold = useRef<number | null>(null);
   const held = useRef(false);
   const prevComplete = useRef(false);
   const celebrateReady = useRef(false);
 
-  const day: DayLog = days[todayKey] || emptyDay();
-  const todayTasks: TaskItem[] = tasks[todayKey] || [];
+  const activeKey = viewKey && viewKey >= TRACKING_START && viewKey <= todayKey ? viewKey : todayKey;
+  const viewingPast = activeKey !== todayKey;
+  const day: DayLog = days[activeKey] || emptyDay();
+  const todayTasks: TaskItem[] = tasks[activeKey] || [];
   const openTasks = todayTasks.filter((t) => !t.done).length;
 
   useEffect(() => writeJson(KEY_DAYS, days), [days]);
@@ -830,6 +850,10 @@ function App() {
   }, [todayKey]);
 
   useEffect(() => {
+    setViewKey(null);
+  }, [todayKey]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(""), 1800);
     return () => window.clearTimeout(t);
@@ -841,7 +865,7 @@ function App() {
     return () => window.clearTimeout(t);
   }, [celebrate]);
 
-  const todayComplete = isDayComplete(day);
+  const todayComplete = isDayComplete(days[todayKey] || emptyDay());
   useEffect(() => {
     if (celebrateReady.current && todayComplete && !prevComplete.current) {
       setCelebrate(true);
@@ -884,8 +908,8 @@ function App() {
 
   const patchDay = (fn: (d: DayLog) => DayLog): void => {
     setDays((prev) => {
-      const cur = prev[todayKey] || emptyDay();
-      return { ...prev, [todayKey]: fn({ ...cur, cook: { ...cur.cook }, hygiene: { ...cur.hygiene } }) };
+      const cur = prev[activeKey] || emptyDay();
+      return { ...prev, [activeKey]: fn({ ...cur, cook: { ...cur.cook }, hygiene: { ...cur.hygiene } }) };
     });
   };
 
@@ -925,8 +949,8 @@ function App() {
 
   const toggleTask = (id: string): void => {
     setTasks((prev) => {
-      const list = (prev[todayKey] || []).map((t) => (t.id === id ? { ...t, done: !t.done } : t));
-      return { ...prev, [todayKey]: list };
+      const list = (prev[activeKey] || []).map((t) => (t.id === id ? { ...t, done: !t.done } : t));
+      return { ...prev, [activeKey]: list };
     });
     buzz();
   };
@@ -934,8 +958,8 @@ function App() {
     const label = draft.trim();
     if (!label) return;
     setTasks((prev) => {
-      const list = (prev[todayKey] || []).concat([{ id: "local:" + newId(), label, done: false, source: "local" }]);
-      return { ...prev, [todayKey]: list };
+      const list = (prev[activeKey] || []).concat([{ id: "local:" + newId(), label, done: false, source: "local" }]);
+      return { ...prev, [activeKey]: list };
     });
     setDraft("");
     buzz();
@@ -1025,7 +1049,12 @@ function App() {
     buzz(16);
   };
 
-  const dateLabel = today.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const viewDate = parseKey(activeKey);
+  const dateLabel = viewDate.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const titleLabel = viewingPast
+    ? viewDate.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    : "Today";
+  const historyDays = eachDate(TRACKING_START, todayKey).slice().reverse();
   const gridIds = HABIT_ORDER.filter((id) => id !== hero);
 
   const renderIcon = (id: HabitId, size: number) => {
@@ -1083,8 +1112,8 @@ function App() {
     <div className="app">
       <style>{CSS}</style>
       <header className="header">
-        <p className="kicker">Habits</p>
-        <h1 className="title">Today</h1>
+        <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
+        <h1 className="title">{titleLabel}</h1>
         <p className="date">{dateLabel}</p>
         <div className="earn-chip-wrap">
           <button
@@ -1103,10 +1132,17 @@ function App() {
           </button>
           {celebrate ? <EarnBurst /> : null}
         </div>
-        <button className="icon-btn" aria-label="Choose emphasized habit" onClick={() => setSheet("hero")}>
+        <button className="icon-btn" aria-label="Settings" onClick={() => setSheet("menu")}>
           <IconGear />
         </button>
       </header>
+
+      {viewingPast ? (
+        <button className="back-day pressable" onClick={() => setViewKey(null)}>
+          Back to today
+          <span>{isDayComplete(day) ? "+$10 earned" : habitsDoneCount(day) + " of 5 done"}</span>
+        </button>
+      ) : null}
 
       <button
         className={"hero pressable" + (isHabitDone(hero, day) ? " done" : "")}
@@ -1143,7 +1179,7 @@ function App() {
         ))}
       </div>
 
-      <button className="fab" aria-label={"Today's tasks, " + openTasks + " open"} onClick={() => setSheet("tasks")}>
+      <button className="fab" aria-label={(viewingPast ? "This day's tasks, " : "Today's tasks, ") + openTasks + " open"} onClick={() => setSheet("tasks")}>
         <IconList size={24} />
         {openTasks > 0 ? <span className="badge">{openTasks > 9 ? "9+" : openTasks}</span> : null}
       </button>
@@ -1153,6 +1189,8 @@ function App() {
       sheet === "brush" ||
       sheet === "tasks" ||
       sheet === "hero" ||
+      sheet === "menu" ||
+      sheet === "history" ||
       sheet === "earn" ||
       sheet === "goal" ||
       sheet === "spend" ? (
@@ -1273,7 +1311,7 @@ function App() {
         <div className="sheet" role="dialog" aria-label="Today's tasks">
           <div className="handle" />
           <div className="sheet-head">
-            <h2 className="sheet-title">Today's tasks</h2>
+            <h2 className="sheet-title">{viewingPast ? "Tasks" : "Today's tasks"}</h2>
             <button className="sheet-close" onClick={() => setSheet(null)}>
               Done
             </button>
@@ -1306,13 +1344,80 @@ function App() {
         </div>
       ) : null}
 
+      {sheet === "menu" ? (
+        <div className="sheet" role="dialog" aria-label="Settings">
+          <div className="handle" />
+          <div className="sheet-head">
+            <h2 className="sheet-title">Settings</h2>
+            <button className="sheet-close" onClick={() => setSheet(null)}>
+              Done
+            </button>
+          </div>
+          <div className="rows">
+            <button className="row" onClick={() => setSheet("hero")}>
+              <span className="row-label">
+                Change emphasis
+                <span className="row-note">Choose which habit sits on top</span>
+              </span>
+              <IconChevron />
+            </button>
+            <button className="row" onClick={() => setSheet("history")}>
+              <span className="row-label">
+                View previous days
+                <span className="row-note">See a day's habits and pot earnings</span>
+              </span>
+              <IconChevron />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {sheet === "history" ? (
+        <div className="sheet" role="dialog" aria-label="Previous days">
+          <div className="handle" />
+          <div className="sheet-head">
+            <h2 className="sheet-title">Previous days</h2>
+            <button className="sheet-close" onClick={() => setSheet("menu")}>
+              Back
+            </button>
+          </div>
+          <div className="rows">
+            {historyDays.length === 0 ? <div className="empty">Tracking starts {prettyDate(TRACKING_START)}.</div> : null}
+            {historyDays.map((k) => {
+              const log = days[k] || emptyDay();
+              const done = habitsDoneCount(log);
+              const complete = isDayComplete(log);
+              const isToday = k === todayKey;
+              const isViewing = k === activeKey;
+              return (
+                <button
+                  key={k}
+                  className={"row" + (isViewing ? " done" : "")}
+                  onClick={() => {
+                    setViewKey(isToday ? null : k);
+                    setSheet(null);
+                  }}
+                >
+                  <span className="row-label">
+                    {isToday ? "Today" : prettyDate(k)}
+                    <span className="row-note">{parseKey(k).toLocaleDateString("en-US", { weekday: "long" })}</span>
+                  </span>
+                  <span className={"hist-meta" + (complete ? " plus" : "")}>{complete ? "+$10" : done + "/5"}</span>
+                  <IconChevron />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
       {sheet === "hero" ? (
         <div className="sheet" role="dialog" aria-label="Choose emphasized habit">
           <div className="handle" />
           <div className="sheet-head">
             <h2 className="sheet-title">Emphasize</h2>
-            <button className="sheet-close" onClick={() => setSheet(null)}>
-              Done
+            <button className="sheet-close" onClick={() => setSheet("menu")}>
+              Back
             </button>
           </div>
           <p style={{ margin: "0 0 12px", color: "var(--text-2)", fontSize: 15 }}>
