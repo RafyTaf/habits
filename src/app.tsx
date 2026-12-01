@@ -12,6 +12,7 @@ const KEY_HERO = "habits-v2-hero";
 const KEY_TASKS = "habits-v2-tasks";
 const KEY_SPENDS = "habits-v2-spends";
 const KEY_GOAL = "habits-v2-goal";
+const KEY_LINKS = "habits-v2-links";
 const TRACKING_START = "2026-11-30";
 const DAY_PAY = 10;
 const EARN_GREEN = "#3DCF7A";
@@ -28,7 +29,8 @@ type DayLog = {
 type TaskItem = { id: string; label: string; done: boolean; source: "steve" | "local" };
 type DayMap = Record<string, DayLog>;
 type TaskMap = Record<string, TaskItem[]>;
-type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | "earn" | "goal" | "spend" | "menu" | "history" | null;
+type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | "earn" | "goal" | "spend" | "menu" | "history" | "links" | null;
+type LinkItem = { id: string; label: string; url: string };
 type Spend = { id: string; date: string; amount: number; note: string };
 type Goal = { name: string; amount: number };
 
@@ -150,6 +152,46 @@ function writeJson(key: string, value: unknown): void {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* ignore */
+  }
+}
+const DEFAULT_LINKS: LinkItem[] = [{ id: "link:krilion", label: "Krilion", url: "https://krilion.io/" }];
+function normalizeUrl(raw: string): string | null {
+  let s = raw.trim();
+  if (!s) return null;
+  if (!/^https?:\/\//i.test(s)) s = "https://" + s;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+function loadLinks(): LinkItem[] {
+  try {
+    const raw = localStorage.getItem(KEY_LINKS);
+    if (raw === null) {
+      writeJson(KEY_LINKS, DEFAULT_LINKS);
+      return DEFAULT_LINKS.slice();
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_LINKS.slice();
+    return parsed
+      .filter((l: any) => l && typeof l.label === "string" && typeof l.url === "string" && normalizeUrl(l.url))
+      .map((l: any) => ({
+        id: String(l.id || "link:" + newId()),
+        label: String(l.label).trim() || hostOf(l.url),
+        url: normalizeUrl(l.url) as string,
+      }));
+  } catch {
+    return DEFAULT_LINKS.slice();
   }
 }
 
@@ -348,6 +390,83 @@ input { font-family: inherit; font-size: 16px; }
   z-index: 30;
 }
 .fab:active { transform: scale(.92); }
+.extras-fab {
+  position: fixed;
+  left: calc(env(safe-area-inset-left, 0px) + 20px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+  width: 52px; height: 52px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #3A3220 0%, #1A1814 72%);
+  color: #E8C87A;
+  border: 1px solid rgba(212,177,90,.48);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 16px rgba(212,177,90,.24), 0 10px 24px rgba(0,0,0,.32);
+  z-index: 37;
+}
+.extras-fab:active { transform: scale(.92); }
+.extras-fab.open {
+  border-color: rgba(232,200,122,.75);
+  box-shadow: 0 0 22px rgba(212,177,90,.36), 0 10px 24px rgba(0,0,0,.32);
+}
+.backdrop.extras-dim {
+  background: rgba(0,0,0,.32);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  z-index: 34;
+}
+.extras-menu {
+  position: fixed;
+  left: calc(env(safe-area-inset-left, 0px) + 20px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+  width: 228px;
+  background: #16181C;
+  border: 1px solid rgba(212,177,90,.24);
+  border-radius: 20px;
+  padding: 8px;
+  box-shadow: 0 18px 44px rgba(0,0,0,.5);
+  z-index: 36;
+  animation: extras-in 280ms var(--spring);
+}
+@keyframes extras-in {
+  from { opacity: 0; transform: translateY(12px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+.extras-head {
+  font-size: 11px; font-weight: 600; letter-spacing: .14em;
+  text-transform: uppercase; color: #D4B15A;
+  padding: 6px 10px 8px;
+}
+.extras-row { display: flex; align-items: center; width: 100%; }
+.extras-item {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 16px; font-weight: 650;
+  text-align: left; color: var(--text);
+}
+.extras-item:active { background: var(--card-2); }
+.extras-item span { color: var(--text-3); font-size: 14px; font-weight: 600; }
+.extras-add {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 14px;
+  display: flex; align-items: center; gap: 6px;
+  font-size: 14px; font-weight: 600; color: var(--text-3);
+  text-align: left;
+}
+.extras-add:active { background: var(--card-2); }
+.extras-form { padding: 6px 4px 4px; display: flex; flex-direction: column; gap: 8px; }
+.extras-form .field { height: 42px; font-size: 16px; }
+.extras-form .primary-btn { height: 40px; }
+.extras-remove {
+  width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;
+  color: var(--text-3); font-size: 18px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
 .badge {
   position: absolute; top: -5px; right: -5px;
   min-width: 22px; height: 22px; padding: 0 6px;
@@ -613,9 +732,9 @@ input { font-family: inherit; font-size: 16px; }
 .hist-meta.plus { color: #3DCF7A; }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero, .tile, .row, .chip, .fab, .add-btn, .icon-btn, .sheet-close, .bar > span, .hero-glow, .earn-chip, .spend-btn, .primary-btn { transition: none !important; }
-  .sheet, .backdrop, .toast, .check.pop, .earn-chip.pop, .earn-plus, .earn-dot { animation: none !important; }
-  .pressable:active, .fab:active, .icon-btn:active, .row:active, .add-btn:active, .spend-btn:active, .primary-btn:active { transform: none; }
+  .hero, .tile, .row, .chip, .fab, .extras-fab, .add-btn, .icon-btn, .sheet-close, .bar > span, .hero-glow, .earn-chip, .spend-btn, .primary-btn { transition: none !important; }
+  .sheet, .backdrop, .toast, .check.pop, .earn-chip.pop, .earn-plus, .earn-dot, .extras-menu { animation: none !important; }
+  .pressable:active, .fab:active, .extras-fab:active, .icon-btn:active, .row:active, .add-btn:active, .spend-btn:active, .primary-btn:active, .row-edit:active { transform: none; }
   .earn-plus, .earn-dot { display: none; }
 }
 `;
@@ -689,6 +808,13 @@ function IconList({ size = 22 }: { size?: number }) {
     <Svg size={size}>
       <path d="M9 7h11M9 12h11M9 17h11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       <path d="M4 7h.01M4 12h.01M4 17h.01" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </Svg>
+  );
+}
+function IconSpark({ size = 22 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M12 3.2l1.85 6.15L20 11.2l-6.15 1.85L12 19.2l-1.85-6.15L4 11.2l6.15-1.85L12 3.2z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -827,6 +953,10 @@ function App() {
   const [goalName, setGoalName] = useState("");
   const [goalPrice, setGoalPrice] = useState("");
   const [viewKey, setViewKey] = useState<string | null>(null);
+  const [links, setLinks] = useState<LinkItem[]>(() => loadLinks());
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkLabel, setLinkLabel] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
   const hold = useRef<number | null>(null);
   const held = useRef(false);
   const prevComplete = useRef(false);
@@ -843,6 +973,7 @@ function App() {
   useEffect(() => writeJson(KEY_TASKS, tasks), [tasks]);
   useEffect(() => writeJson(KEY_SPENDS, spends), [spends]);
   useEffect(() => writeJson(KEY_GOAL, goal), [goal]);
+  useEffect(() => writeJson(KEY_LINKS, links), [links]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setToday(new Date()), msUntilMidnight(new Date()) + 250);
@@ -1049,6 +1180,47 @@ function App() {
     buzz(16);
   };
 
+  const openLink = (url: string): void => {
+    const href = normalizeUrl(url);
+    if (!href) return;
+    window.open(href, "_blank", "noopener,noreferrer");
+  };
+  const startAddLink = (): void => {
+    setLinkLabel("");
+    setLinkUrl("");
+    setAddingLink(true);
+  };
+  const saveLink = (): void => {
+    const href = normalizeUrl(linkUrl);
+    const name = linkLabel.trim() || (href ? hostOf(href) : "");
+    if (!href || !name) {
+      setToast("Add a name and a valid link");
+      return;
+    }
+    setLinks((prev) => prev.concat([{ id: "link:" + newId(), label: name, url: href }]));
+    setLinkLabel("");
+    setLinkUrl("");
+    setAddingLink(false);
+    buzz(16);
+  };
+  const removeLink = (id: string): void => {
+    setLinks((prev) => prev.filter((l) => l.id !== id));
+    buzz();
+  };
+  const toggleExtras = (): void => {
+    if (sheet === "links") {
+      setAddingLink(false);
+      setSheet(null);
+    } else {
+      setAddingLink(false);
+      setSheet("links");
+    }
+  };
+  const closeExtras = (): void => {
+    setAddingLink(false);
+    setSheet(null);
+  };
+
   const viewDate = parseKey(activeKey);
   const dateLabel = viewDate.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   const titleLabel = viewingPast
@@ -1178,6 +1350,15 @@ function App() {
           </button>
         ))}
       </div>
+
+      <button
+        className={"extras-fab pressable" + (sheet === "links" ? " open" : "")}
+        aria-label="Extras"
+        aria-expanded={sheet === "links"}
+        onClick={toggleExtras}
+      >
+        <IconSpark size={22} />
+      </button>
 
       <button className="fab" aria-label={(viewingPast ? "This day's tasks, " : "Today's tasks, ") + openTasks + " open"} onClick={() => setSheet("tasks")}>
         <IconList size={24} />
@@ -1342,6 +1523,64 @@ function App() {
             </button>
           </div>
         </div>
+      ) : null}
+
+      {sheet === "links" ? (
+        <>
+          <div className="backdrop extras-dim" onClick={closeExtras} />
+          <div className="extras-menu" role="menu" aria-label="Extras">
+            <p className="extras-head">Extras</p>
+            {addingLink ? (
+              <div className="extras-form">
+                <input
+                  className="field"
+                  aria-label="Name"
+                  placeholder="Name"
+                  value={linkLabel}
+                  onChange={(e) => setLinkLabel(e.target.value)}
+                />
+                <input
+                  className="field"
+                  aria-label="Website"
+                  placeholder="krilion.io"
+                  value={linkUrl}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") saveLink();
+                  }}
+                />
+                <button className="primary-btn" onClick={saveLink} disabled={!normalizeUrl(linkUrl)}>
+                  Add
+                </button>
+                <button className="extras-add" onClick={() => setAddingLink(false)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <>
+                {links.map((item) => (
+                  <div key={item.id} className="extras-row">
+                    <button className="extras-item" role="menuitem" onClick={() => openLink(item.url)}>
+                      {item.label}
+                      <span aria-hidden="true">↗</span>
+                    </button>
+                    {item.id !== "link:krilion" ? (
+                      <button className="extras-remove" aria-label={"Remove " + item.label} onClick={() => removeLink(item.id)}>
+                        ×
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+                <button className="extras-add" onClick={startAddLink}>
+                  <IconPlus size={14} />
+                  Add
+                </button>
+              </>
+            )}
+          </div>
+        </>
       ) : null}
 
       {sheet === "menu" ? (
