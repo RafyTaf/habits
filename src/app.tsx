@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
+import { WORKOUT_CSS, GymMenuSheet, DayPickerSheet, WorkoutScreen, loadSessions, saveSessions, loadDraft, saveDraft, buildDraft } from "./workout";
+import type { Session, Draft } from "./workout";
 
 /* =====================================================================
    Bare-minimums Habits app (v2).
@@ -30,7 +32,7 @@ type DayLog = {
 type TaskItem = { id: string; label: string; done: boolean; source: "steve" | "local" };
 type DayMap = Record<string, DayLog>;
 type TaskMap = Record<string, TaskItem[]>;
-type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | "earn" | "goal" | "spend" | "menu" | "history" | "links" | "confirm" | null;
+type Sheet = "cook" | "hygiene" | "brush" | "tasks" | "hero" | "earn" | "goal" | "spend" | "menu" | "history" | "links" | "confirm" | "gym" | "wkday" | null;
 type LinkItem = { id: string; label: string; url: string };
 type Spend = { id: string; date: string; amount: number; note: string };
 type Goal = { name: string; amount: number };
@@ -1449,6 +1451,9 @@ function App() {
   const [goal, setGoal] = useState<Goal | null>(() => readJson<Goal | null>(KEY_GOAL, null));
   const [celebrate, setCelebrate] = useState(false);
   const [showCele, setShowCele] = useState(false);
+  const [sessions, setSessions] = useState<Session[]>(() => loadSessions());
+  const [wkDraft, setWkDraft] = useState<Draft | null>(() => loadDraft());
+  const [wk, setWk] = useState<"log" | "history" | null>(null);
   const [chipHold, setChipHold] = useState<number | null>(null);
   const [spendAmount, setSpendAmount] = useState("");
   const [spendNote, setSpendNote] = useState("");
@@ -1479,6 +1484,8 @@ function App() {
   useEffect(() => writeJson(KEY_GOAL, goal), [goal]);
   useEffect(() => writeJson(KEY_LINKS, links), [links]);
   useEffect(() => writeJson(KEY_CONFIRMED, confirmed), [confirmed]);
+  useEffect(() => saveSessions(sessions), [sessions]);
+  useEffect(() => saveDraft(wkDraft), [wkDraft]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setToday(new Date()), msUntilMidnight(new Date()) + 250);
@@ -1599,6 +1606,37 @@ function App() {
     patchDay((d) => ({ ...d, [id]: !d[id] }));
     buzz();
   };
+  const gymToggleFromMenu = (): void => {
+    setSheet(null);
+    patchDay((d) => ({ ...d, gym: !d.gym }));
+    buzz();
+  };
+  const startWorkout = (dayId: string): void => {
+    const d = buildDraft(dayId, activeKey);
+    if (!d) return;
+    setWkDraft(d);
+    setSheet(null);
+    setWk("log");
+    buzz(12);
+  };
+  const resumeWorkout = (): void => {
+    setSheet(null);
+    setWk("log");
+  };
+  const finishWorkout = (s: Session): void => {
+    setSessions((prev) => prev.concat([s]));
+    setWkDraft(null);
+    setWk(null);
+    const wasDone = day.gym;
+    patchDay((d) => (d.gym ? d : { ...d, gym: true }));
+    if (wasDone || !isDayComplete({ ...day, gym: true })) setToast(wasDone ? "Workout saved" : "Workout saved. Gym checked off");
+    buzz(24);
+  };
+  const discardWorkout = (): void => {
+    setWkDraft(null);
+    setWk(null);
+    setToast("Workout discarded");
+  };
   const setHeroTo = (id: HabitId): void => {
     setHero(id);
     setToast(LABELS[id] + " is now emphasized");
@@ -1612,6 +1650,7 @@ function App() {
     }
     if (id === "cook") setSheet("cook");
     else if (id === "hygiene") setSheet("hygiene");
+    else if (id === "gym") setSheet("gym");
     else toggleSimple(id);
   };
   const clearHold = (): void => {
@@ -1789,7 +1828,8 @@ function App() {
     const c = COLORS[id];
     const done = isHabitDone(id, day);
     const prog = habitProgress(id, day);
-    const hasMenu = id === "cook" || id === "hygiene";
+    const hasMenu = id === "cook" || id === "hygiene" || id === "gym";
+    const gymLogged = id === "gym" && sessions.some((s) => s.date === activeKey);
     return (
       <>
         <div className={heroCard ? "hero-top" : "tile-meta"} style={heroCard ? undefined : { alignItems: "flex-start" }}>
@@ -1806,9 +1846,10 @@ function App() {
               {prog.done} of {prog.total} done
             </p>
           ) : null}
+          {heroCard && id === "gym" ? <p className="hero-sub">{gymLogged ? "Workout logged" : "Tap to log your workout"}</p> : null}
           {!heroCard ? (
             <div className="tile-meta" style={{ marginTop: 8 }}>
-              <span className="prog">{prog ? prog.done + "/" + prog.total : ""}</span>
+              <span className="prog">{prog ? prog.done + "/" + prog.total : gymLogged ? "Logged" : ""}</span>
               {hasMenu ? <IconChevron /> : null}
             </div>
           ) : null}
@@ -1833,7 +1874,7 @@ function App() {
 
   return (
     <div className="app">
-      <style>{CSS}</style>
+      <style>{CSS + WORKOUT_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -1927,6 +1968,8 @@ function App() {
       sheet === "hero" ||
       sheet === "menu" ||
       sheet === "history" ||
+      sheet === "gym" ||
+      sheet === "wkday" ||
       sheet === "earn" ||
       sheet === "goal" ||
       sheet === "spend" ? (
@@ -1967,6 +2010,46 @@ function App() {
           toAmt={pot.available}
           onHit={onBagHit}
           onDone={finishCelebration}
+        />
+      ) : null}
+
+      {sheet === "gym" ? (
+        <GymMenuSheet
+          done={day.gym}
+          dateLabel={dateLabel}
+          sessions={sessions}
+          draft={wkDraft}
+          onLog={() => setSheet("wkday")}
+          onResume={resumeWorkout}
+          onToggle={gymToggleFromMenu}
+          onHistory={() => {
+            setSheet(null);
+            setWk("history");
+          }}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
+
+      {sheet === "wkday" ? (
+        <DayPickerSheet
+          date={activeKey}
+          sessions={sessions}
+          draft={wkDraft}
+          onStart={startWorkout}
+          onBack={() => setSheet("gym")}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
+
+      {wk ? (
+        <WorkoutScreen
+          mode={wk}
+          sessions={sessions}
+          draft={wkDraft}
+          setDraft={setWkDraft}
+          onFinish={finishWorkout}
+          onClose={() => setWk(null)}
+          onDiscard={discardWorkout}
         />
       ) : null}
 

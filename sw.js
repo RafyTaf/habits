@@ -1,4 +1,4 @@
-const CACHE = "habits-v8";
+const CACHE = "habits-v9";
 const ASSETS = [
   "./",
   "./index.html",
