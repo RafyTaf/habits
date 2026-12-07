@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { WORKOUT_CSS, GymMenuSheet, DayPickerSheet, WorkoutScreen, loadSessions, saveSessions, loadDraft, saveDraft, buildDraft } from "./workout";
 import type { Session, Draft } from "./workout";
 import { FOOD_CSS, FoodScreen, loadFood, saveFood, loadPresets, savePresets, loadTargets, saveTargets } from "./food";
+import { CAL_CSS, CalendarScreen } from "./calendar";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
 /* =====================================================================
@@ -208,7 +209,44 @@ function loadConfirmed(days: DayMap): Record<string, boolean> {
   }
   return {};
 }
-const DEFAULT_LINKS: LinkItem[] = [{ id: "link:krilion", label: "Krilion", url: "https://krilion.io/" }];
+const KRILLION_URL = "https://krillion.io/";
+const DEFAULT_LINKS: LinkItem[] = [{ id: "link:krilion", label: "Krillion", url: KRILLION_URL }];
+function isKrilionTypoUrl(url: string): boolean {
+  try {
+    const host = new URL(url).host.replace(/^www\./, "");
+    return /^krilion\.io$/i.test(host);
+  } catch {
+    return false;
+  }
+}
+function migrateLinks(list: LinkItem[]): { list: LinkItem[]; changed: boolean } {
+  let changed = false;
+  const next = list.map((l) => {
+    let label = l.label;
+    let url = l.url;
+    if (l.id === "link:krilion") {
+      if (label !== "Krillion") {
+        label = "Krillion";
+        changed = true;
+      }
+      if (url !== KRILLION_URL) {
+        url = KRILLION_URL;
+        changed = true;
+      }
+    } else {
+      if (isKrilionTypoUrl(url)) {
+        url = KRILLION_URL;
+        changed = true;
+      }
+      if (/^krilion$/i.test(label.trim())) {
+        label = "Krillion";
+        changed = true;
+      }
+    }
+    return label !== l.label || url !== l.url ? { ...l, label, url } : l;
+  });
+  return { list: next, changed };
+}
 function normalizeUrl(raw: string): string | null {
   let s = raw.trim();
   if (!s) return null;
@@ -237,13 +275,16 @@ function loadLinks(): LinkItem[] {
     }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return DEFAULT_LINKS.slice();
-    return parsed
+    const cleaned = parsed
       .filter((l: any) => l && typeof l.label === "string" && typeof l.url === "string" && normalizeUrl(l.url))
       .map((l: any) => ({
         id: String(l.id || "link:" + newId()),
         label: String(l.label).trim() || hostOf(l.url),
         url: normalizeUrl(l.url) as string,
       }));
+    const { list, changed } = migrateLinks(cleaned);
+    if (changed) writeJson(KEY_LINKS, list);
+    return list;
   } catch {
     return DEFAULT_LINKS.slice();
   }
@@ -1457,6 +1498,7 @@ function App() {
   const [wkDraft, setWkDraft] = useState<Draft | null>(() => loadDraft());
   const [wk, setWk] = useState<"log" | "history" | null>(null);
   const [food, setFood] = useState(false);
+  const [cal, setCal] = useState(false);
   const [foodLog, setFoodLog] = useState<FoodLog>(() => loadFood());
   const [presets, setPresets] = useState<Preset[]>(() => loadPresets());
   const [targets, setTargets] = useState<Targets>(() => loadTargets());
@@ -1910,7 +1952,7 @@ function App() {
 
   return (
     <div className="app">
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS}</style>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -2107,6 +2149,22 @@ function App() {
         />
       ) : null}
 
+      {cal ? (
+        <CalendarScreen
+          todayKey={todayKey}
+          days={days}
+          onOpenGym={() => {
+            setCal(false);
+            setSheet("gym");
+          }}
+          onOpenFood={() => {
+            setCal(false);
+            setFood(true);
+          }}
+          onClose={() => setCal(false)}
+        />
+      ) : null}
+
       {sheet === "hygiene" || sheet === "brush" ? (
         <div className="sheet" role="dialog" aria-label="Hygiene">
           <div className="handle" />
@@ -2235,7 +2293,7 @@ function App() {
                 <input
                   className="field"
                   aria-label="Website"
-                  placeholder="krilion.io"
+                  placeholder="krillion.io"
                   value={linkUrl}
                   autoCapitalize="none"
                   autoCorrect="off"
@@ -2253,6 +2311,19 @@ function App() {
               </div>
             ) : (
               <>
+                <div className="extras-row">
+                  <button
+                    className="extras-item"
+                    role="menuitem"
+                    onClick={() => {
+                      closeExtras();
+                      setCal(true);
+                    }}
+                  >
+                    Calendar
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>
                 {links.map((item) => (
                   <div key={item.id} className="extras-row">
                     <button className="extras-item" role="menuitem" onClick={() => openLink(item.url)}>
