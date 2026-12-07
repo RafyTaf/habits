@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { PLAN, planDayById, planDayForWeekday, exerciseCount } from "./plan";
 import { play } from "./sound";
-import type { PlanDay } from "./plan";
+import type { PlanDay, PlanEx } from "./plan";
 
 /* =====================================================================
    Workout logger. Self-contained so it can't disturb the habit data.
@@ -92,7 +92,7 @@ export function loadDraft(): Draft | null {
     const raw = localStorage.getItem(KEY_WK_DRAFT);
     if (!raw) return null;
     const d = JSON.parse(raw);
-    if (!d || typeof d.date !== "string" || !Array.isArray(d.exercises) || !d.exercises.length) return null;
+    if (!d || typeof d.date !== "string" || !Array.isArray(d.exercises)) return null;
     return d as Draft;
   } catch {
     return null;
@@ -204,6 +204,41 @@ export function draftToSession(d: Draft): Session {
     finishedAt: Date.now(),
     exercises,
   };
+}
+
+/* Build an editable draft from a saved session (for editing past workouts).
+   Plan info (goal reps, rest) is looked up by exercise id; the saved sets become the rows. */
+function planInfoFor(dayId: string, exId: string): { ex: PlanEx; group: number; ss: boolean } | null {
+  const days = [planDayById(dayId)].concat(PLAN).filter(Boolean) as PlanDay[];
+  for (const d of days) {
+    for (let gi = 0; gi < d.blocks.length; gi++) {
+      const b = d.blocks[gi];
+      const it = b.items.find((x) => x.id === exId);
+      if (it) return { ex: it, group: gi, ss: !!b.superset };
+    }
+  }
+  return null;
+}
+export function sessionToDraft(s: Session): Draft {
+  const exercises: DraftEx[] = s.exercises.map((e, i) => {
+    const m = planInfoFor(s.dayId, e.id);
+    const rows: DraftRow[] = e.sets.map((x) => ({ w: x.w ? String(x.w) : "", r: String(x.r) }));
+    if (!rows.length) rows.push({ w: "", r: "" });
+    return {
+      id: e.id,
+      name: e.name,
+      group: m ? m.group : 1000 + i,
+      ss: m ? m.ss : false,
+      sets: m ? m.ex.sets : Math.max(1, e.sets.length),
+      lo: m ? m.ex.lo : 0,
+      hi: m ? m.ex.hi : 0,
+      rest: m ? m.ex.rest : "",
+      unit: m ? m.ex.unit : undefined,
+      note: m ? m.ex.note : undefined,
+      rows,
+    };
+  });
+  return { date: s.date, dayId: s.dayId, title: s.title, startedAt: s.startedAt, exercises };
 }
 
 /* ---------- icons ---------- */
@@ -497,10 +532,38 @@ function Logger(props: {
   onFinish: (s: Session) => void;
   onClose: () => void;
   onDiscard: () => void;
+  editing?: Session | null; // when set, this is an edit of a saved session
+  onSaveEdit?: (s: Session) => void;
 }) {
   const { draft, setDraft, sessions } = props;
+  const editing = props.editing || null;
   const [hist, setHist] = useState<{ id: string; name: string } | null>(null);
   const [askDiscard, setAskDiscard] = useState(false);
+  const [removedLifts, setRemovedLifts] = useState<{ ex: DraftEx; idx: number }[]>([]);
+  const removeLift = (idx: number): void => {
+    const ex = draft.exercises[idx];
+    if (!ex) return;
+    setRemovedLifts((r) => r.concat([{ ex, idx }]));
+    setDraft((d) => (d ? { ...d, exercises: d.exercises.filter((_, i) => i !== idx) } : d));
+    play("undo");
+  };
+  const undoLift = (): void => {
+    const last = removedLifts[removedLifts.length - 1];
+    if (!last) return;
+    setRemovedLifts((r) => r.slice(0, -1));
+    setDraft((d) => {
+      if (!d) return d;
+      const list = d.exercises.slice();
+      list.splice(Math.min(last.idx, list.length), 0, last.ex);
+      return { ...d, exercises: list };
+    });
+    play("toggle");
+  };
+  const saveEdit = (): void => {
+    if (!editing || !props.onSaveEdit) return;
+    const next = draftToSession(draft);
+    props.onSaveEdit({ ...next, id: editing.id, startedAt: editing.startedAt, finishedAt: editing.finishedAt, date: editing.date });
+  };
   const logged = draftLoggedSets(draft);
   const target = draft.exercises.reduce((n, e) => n + e.sets, 0);
   const pct = target > 0 ? Math.min(100, (logged / target) * 100) : 0;
@@ -553,9 +616,14 @@ function Logger(props: {
             {tag ? <span className="wk-tag">{tag}</span> : null}
             <h3>{ex.name}</h3>
           </div>
-          <button className="wk-hist-btn" aria-label={"History for " + ex.name} onClick={() => setHist({ id: ex.id, name: ex.name })}>
-            <IcoClock />
-          </button>
+          <span className="wk-card-tools">
+            <button className="wk-hist-btn" aria-label={"History for " + ex.name} onClick={() => setHist({ id: ex.id, name: ex.name })}>
+              <IcoClock />
+            </button>
+            <button className="wk-lift-x" aria-label={"Remove " + ex.name + " from this session"} title="Remove from this session" onClick={() => removeLift(idx)}>
+              ×
+            </button>
+          </span>
         </div>
         <div className="wk-meta">
           <span className="wk-pill goal">
@@ -633,10 +701,10 @@ function Logger(props: {
     <div className="wk-screen" role="dialog" aria-label={"Log " + draft.title}>
       <div className="wk-top">
         <button className="wk-back" onClick={props.onClose}>
-          Close
+          {editing ? "Cancel" : "Close"}
         </button>
         <div className="wk-top-mid">
-          <h2>{draft.title}</h2>
+          <h2>{editing ? "Edit " : ""}{draft.title}</h2>
           <p>
             {fmtDate(draft.date)} · {logged} of {target} sets
           </p>
@@ -658,23 +726,37 @@ function Logger(props: {
           )
         )}
         <p className="wk-fine" style={{ marginTop: 6 }}>
-          Close saves where you are. Finish adds it to your history and checks off Gym.
+          {editing ? "Save changes updates this saved workout. Cancel leaves it as it was." : "Close saves where you are. Finish adds it to your history and checks off Gym."}
         </p>
-        <button
-          className="ghost-btn"
-          onClick={() => {
-            if (askDiscard) props.onDiscard();
-            else setAskDiscard(true);
-          }}
-        >
-          {askDiscard ? "Tap again to discard this workout" : "Discard workout"}
-        </button>
+        {editing ? null : (
+          <button
+            className="ghost-btn"
+            onClick={() => {
+              if (askDiscard) props.onDiscard();
+              else setAskDiscard(true);
+            }}
+          >
+            {askDiscard ? "Tap again to discard this workout" : "Discard workout"}
+          </button>
+        )}
         <div style={{ height: 92 }} />
       </div>
+      {removedLifts.length ? (
+        <div className="wk-undo" role="status">
+          <span>Removed {removedLifts[removedLifts.length - 1].ex.name} from this session</span>
+          <button onClick={undoLift}>Undo</button>
+        </div>
+      ) : null}
       <div className="wk-bar">
-        <button className="wk-go" disabled={logged === 0} onClick={() => props.onFinish(draftToSession(draft))}>
-          {logged === 0 ? "Log a set to finish" : "Finish workout · " + logged + (logged === 1 ? " set" : " sets")}
-        </button>
+        {editing ? (
+          <button className="wk-go" onClick={saveEdit}>
+            Save changes
+          </button>
+        ) : (
+          <button className="wk-go" disabled={logged === 0} onClick={() => props.onFinish(draftToSession(draft))}>
+            {logged === 0 ? "Log a set to finish" : "Finish workout · " + logged + (logged === 1 ? " set" : " sets")}
+          </button>
+        )}
       </div>
       {hist ? <ExerciseHistorySheet exId={hist.id} name={hist.name} sessions={sessions} onClose={() => setHist(null)} /> : null}
     </div>
@@ -682,9 +764,38 @@ function Logger(props: {
 }
 
 /* ---------- History home ---------- */
-function HistoryHome(props: { sessions: Session[]; onClose: () => void }) {
+function HistoryHome(props: {
+  sessions: Session[];
+  onClose: () => void;
+  onUpdateSession?: (s: Session) => void;
+  onDeleteSession?: (id: string) => void;
+}) {
   const [tab, setTab] = useState<"ex" | "sess">("ex");
   const [hist, setHist] = useState<{ id: string; name: string } | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<Draft | null>(null);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const editing = editId ? props.sessions.find((s) => s.id === editId) || null : null;
+  const flash = (t: string) => {
+    setNote(t);
+    window.setTimeout(() => setNote((n) => (n === t ? "" : n)), 1800);
+  };
+  const startEdit = (s: Session) => {
+    setConfirmDel(null);
+    setEditDraft(sessionToDraft(s));
+    setEditId(s.id);
+  };
+  const askDelete = (s: Session) => {
+    if (confirmDel !== s.id) {
+      setConfirmDel(s.id);
+      return;
+    }
+    setConfirmDel(null);
+    if (props.onDeleteSession) props.onDeleteSession(s.id);
+    play("undo");
+    flash("Workout deleted");
+  };
   const index = useMemo(() => {
     const map = new Map<string, string>();
     PLAN.forEach((d) => d.blocks.forEach((b) => b.items.forEach((it) => map.set(it.id, it.name))));
@@ -741,18 +852,53 @@ function HistoryHome(props: { sessions: Session[]; onClose: () => void }) {
                 <b style={{ fontSize: 17 }}>{s.title}</b>
                 <span>{fmtDate(s.date)}</span>
               </div>
+              {s.exercises.length === 0 ? <p className="wk-sess-line"><span>No sets saved</span></p> : null}
               {s.exercises.map((e) => (
                 <p className="wk-sess-line" key={e.id}>
                   <span>{e.name}</span>
                   <span>{e.sets.map((x) => (x.w ? x.w : "BW") + "×" + x.r).join("  ")}</span>
                 </p>
               ))}
+              <div className="wk-sess-actions">
+                <button className="wk-sess-btn" onClick={() => startEdit(s)} aria-label={"Edit " + s.title + " on " + fmtDate(s.date)}>
+                  Edit
+                </button>
+                <button
+                  className={"wk-sess-btn del" + (confirmDel === s.id ? " sure" : "")}
+                  onClick={() => askDelete(s)}
+                  aria-label={(confirmDel === s.id ? "Confirm delete " : "Delete ") + s.title + " on " + fmtDate(s.date)}
+                >
+                  {confirmDel === s.id ? "Tap again to delete" : "Delete"}
+                </button>
+              </div>
             </div>
           ))
         )}
         <div style={{ height: 30 }} />
       </div>
+      {note ? <div className="wk-note-toast" role="status">{note}</div> : null}
       {hist ? <ExerciseHistorySheet exId={hist.id} name={hist.name} sessions={props.sessions} onClose={() => setHist(null)} /> : null}
+      {editing && editDraft ? (
+        <Logger
+          draft={editDraft}
+          setDraft={setEditDraft}
+          sessions={props.sessions.filter((x) => x.id !== editing.id)}
+          onFinish={() => undefined}
+          onClose={() => {
+            setEditId(null);
+            setEditDraft(null);
+          }}
+          onDiscard={() => undefined}
+          editing={editing}
+          onSaveEdit={(next) => {
+            if (props.onUpdateSession) props.onUpdateSession(next);
+            setEditId(null);
+            setEditDraft(null);
+            play("chime");
+            flash("Changes saved");
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -766,8 +912,11 @@ export function WorkoutScreen(props: {
   onFinish: (s: Session) => void;
   onClose: () => void;
   onDiscard: () => void;
+  onUpdateSession?: (s: Session) => void;
+  onDeleteSession?: (id: string) => void;
 }) {
-  if (props.mode === "history") return <HistoryHome sessions={props.sessions} onClose={props.onClose} />;
+  if (props.mode === "history")
+    return <HistoryHome sessions={props.sessions} onClose={props.onClose} onUpdateSession={props.onUpdateSession} onDeleteSession={props.onDeleteSession} />;
   if (!props.draft) return null;
   return (
     <Logger
@@ -947,5 +1096,47 @@ export const WORKOUT_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .wk-screen { animation: none !important; }
   .wk-progress span, .wk-go, .wk-hist-btn { transition: none !important; }
+}
+
+/* v20: subtle remove-lift, undo bar, session edit/delete */
+.wk-card-tools { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin: -4px -6px 0 0; }
+.wk-card-tools .wk-hist-btn { margin: 0; }
+.wk-lift-x {
+  width: 30px; height: 36px; border-radius: 10px; flex-shrink: 0;
+  color: var(--text-3); font-size: 22px; line-height: 1; opacity: .7;
+  display: flex; align-items: center; justify-content: center;
+}
+.wk-lift-x:active { opacity: 1; background: rgba(255,255,255,.08); }
+.wk-undo {
+  position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px 10px 16px; border-radius: 14px;
+  background: #0a0103; color: #fff; border: 2.5px solid var(--gold, #FFC83D);
+  box-shadow: 3px 4px 0 rgba(179,6,27,.8);
+  font-family: var(--font-display, "Oswald"); font-weight: 600; font-size: 14px;
+  animation: toast 300ms var(--spring);
+}
+.wk-undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-undo button {
+  flex-shrink: 0; padding: 6px 14px; border-radius: 10px;
+  background: var(--gold, #FFC83D); color: #0a0103; border: 2px solid #0a0103;
+  font-family: var(--font-display, "Oswald"); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; font-size: 13px;
+}
+.wk-sess-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.wk-sess-btn {
+  min-height: 34px; padding: 0 16px; border-radius: 10px;
+  background: var(--ink, #0a0103); color: #fff; border: 2px solid var(--gold, #FFC83D);
+  box-shadow: 2px 3px 0 rgba(179,6,27,.7);
+  font-family: var(--font-display, "Oswald"); font-weight: 700; font-size: 13px; letter-spacing: .1em; text-transform: uppercase;
+}
+.wk-sess-btn.del { border-color: rgba(255,255,255,.35); color: #ffd9d4; }
+.wk-sess-btn.del.sure { background: #E10600; border-color: #0a0103; color: #fff; }
+.wk-sess-btn:active { transform: scale(.95); }
+.wk-note-toast {
+  position: fixed; left: 20px; right: 20px; bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  max-width: 390px; margin: 0 auto; z-index: 60; text-align: center;
+  padding: 12px 16px; border-radius: 14px;
+  background: var(--gold, #FFC83D); color: #0a0103; border: 3px solid #0a0103; box-shadow: 3px 4px 0 #B3061B;
+  font-family: var(--font-display, "Oswald"); font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
 }
 `;

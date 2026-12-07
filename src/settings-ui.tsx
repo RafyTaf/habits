@@ -55,7 +55,7 @@ export function SettingsPanel(props: { onReplayIntro: () => void }) {
         on={s.silentMode}
         disabled={!s.sound && !s.bgMusic}
         label="Play on silent"
-        note="Sounds still play with the ringer switch off"
+        note="Paused for now: on iPhone that mode stops Apple Music. Sounds mix with your music instead, and the ringer switch can mute them"
         onChange={(v) => setSettings({ silentMode: v })}
       />
       <button className={"row st-row" + (s.sound ? "" : " st-off")} disabled={!s.sound} data-nosfx="" onClick={() => play("pow")}>

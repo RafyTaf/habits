@@ -2180,6 +2180,8 @@ function App() {
           onFinish={finishWorkout}
           onClose={() => setWk(null)}
           onDiscard={discardWorkout}
+          onUpdateSession={(next) => setSessions((prev) => prev.map((x) => (x.id === next.id ? next : x)))}
+          onDeleteSession={(id) => setSessions((prev) => prev.filter((x) => x.id !== id))}
         />
       ) : null}
 

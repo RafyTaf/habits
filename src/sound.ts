@@ -1,78 +1,35 @@
 /* =====================================================================
    Sound engine: original synthesized SFX + intro music (no samples).
-   iPhone silent switch: Web Audio defaults to the "ambient" audio
-   session, which the ringer switch mutes. On the first user gesture we
-   (1) set navigator.audioSession.type = "playback" (Safari 16.4+/iOS 17)
-   and (2) on older iOS start a silent looping <audio> element, which
-   moves the page into the media-playback session. Both make Web Audio
-   play with the switch on silent. Togglable in Settings.
+   Audio session is always "ambient" so the app mixes with Apple Music
+   instead of pausing it (see applySession).
    ===================================================================== */
 import { getSettings, onSettings } from "./settings";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let comp: DynamicsCompressorNode | null = null;
-let silentEl: HTMLAudioElement | null = null;
+let audioLive = false;
 let gestured = false;
 let suppressUntil = 0;
 
-function silentWavUrl(): string {
-  const rate = 8000;
-  const n = rate; // 1 second of silence
-  const buf = new ArrayBuffer(44 + n);
-  const v = new DataView(buf);
-  const w = (o: number, s: string) => {
-    for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i));
-  };
-  w(0, "RIFF");
-  v.setUint32(4, 36 + n, true);
-  w(8, "WAVE");
-  w(12, "fmt ");
-  v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true);
-  v.setUint32(28, rate, true);
-  v.setUint16(32, 1, true);
-  v.setUint16(34, 8, true);
-  w(36, "data");
-  v.setUint32(40, n, true);
-  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
-  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
-}
-
+/* Audio session (iOS):
+   - "playback" is exclusive: it pauses other apps' audio (Apple Music).
+   - "ambient" mixes with other audio, but iOS mutes it when the ringer switch is on silent.
+   The two can't both be had, so we always stay on "ambient": opening the app must never
+   pause Raphael's music. We also never start a silent <audio> element, because an HTML
+   media element defaults to the exclusive "playback" type. */
 function applySession(): void {
-  const s = getSettings();
   const nav: any = navigator as any;
   try {
-    const wantPlay = (s.sound || s.bgMusic) && s.silentMode;
-    if (nav.audioSession) nav.audioSession.type = wantPlay ? "playback" : "ambient";
+    if (nav.audioSession && nav.audioSession.type !== "ambient") nav.audioSession.type = "ambient";
   } catch {
     /* ignore */
-  }
-  // Fallback for iOS without navigator.audioSession: a silent media element.
-  if (!nav.audioSession && (s.sound || s.bgMusic) && s.silentMode) {
-    try {
-      if (!silentEl) {
-        silentEl = document.createElement("audio");
-        silentEl.setAttribute("playsinline", "");
-        silentEl.setAttribute("x-webkit-airplay", "deny");
-        silentEl.loop = true;
-        silentEl.preload = "auto";
-        silentEl.src = silentWavUrl();
-      }
-      if (document.visibilityState === "visible") void silentEl.play().catch(() => undefined);
-    } catch {
-      /* ignore */
-    }
-  } else if (silentEl) {
-    silentEl.pause();
   }
 }
 
 function ensure(): AudioContext | null {
   const s = getSettings();
-  if ((!s.sound && !s.bgMusic) || !gestured) return null;
+  if (!s.sound && !s.bgMusic) return null;
   try {
     if (!ctx) {
       const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
@@ -84,8 +41,29 @@ function ensure(): AudioContext | null {
       master = ctx.createGain();
       master.gain.value = s.sound ? s.volume : 0;
       master.connect(comp).connect(ctx.destination);
+      ctx.addEventListener("statechange", () => {
+        if (ctx && ctx.state === "running") {
+          audioLive = true;
+          syncIdle();
+        }
+      });
     }
-    if (ctx.state === "suspended") void ctx.resume();
+    if (ctx.state !== "running") {
+      const r = ctx.resume();
+      if (r && typeof (r as any).then === "function") {
+        (r as Promise<void>).then(
+          () => {
+            if (ctx && ctx.state === "running") {
+              audioLive = true;
+              syncIdle();
+            }
+          },
+          () => undefined
+        );
+      }
+    } else {
+      audioLive = true;
+    }
     return ctx;
   } catch {
     return null;
@@ -94,34 +72,36 @@ function ensure(): AudioContext | null {
 
 export function initSound(): void {
   if (typeof window === "undefined") return;
+  applySession();
+  // Try to start audio right away (works where the browser allows autoplay, e.g. installed
+  // apps on some platforms). iOS Safari/PWA normally keeps it suspended until a touch.
+  ensure();
+  syncIdle();
   const unlock = () => {
     gestured = true;
     applySession();
     ensure();
     syncIdle();
   };
-  ["pointerdown", "touchend", "keydown"].forEach((ev) => window.addEventListener(ev, unlock, { capture: true, passive: true }));
-  const onVis = () => {
-    if (document.visibilityState === "hidden") {
-      if (silentEl) silentEl.pause();
-    } else if (gestured) {
+  // earliest possible touches, including the start of a scroll
+  ["pointerdown", "touchstart", "touchend", "mousedown", "keydown"].forEach((ev) =>
+    window.addEventListener(ev, unlock, { capture: true, passive: true })
+  );
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") {
       applySession();
       ensure();
     }
     syncIdle();
-  };
-  document.addEventListener("visibilitychange", onVis);
+  });
   window.addEventListener("pagehide", () => {
     pageHidden = true;
-    if (silentEl) silentEl.pause();
     syncIdle();
   });
   window.addEventListener("pageshow", () => {
     pageHidden = false;
-    if (gestured) {
-      applySession();
-      ensure();
-    }
+    applySession();
+    ensure();
     syncIdle();
   });
   onSettings((s) => {
@@ -146,7 +126,7 @@ export function initSound(): void {
 }
 
 export function hasGesture(): boolean {
-  return gestured;
+  return gestured || audioLive || (!!ctx && ctx.state === "running");
 }
 
 /* ---------- building blocks ---------- */
@@ -607,8 +587,8 @@ export function startMusic(): Music | null {
 }
 
 /* ---------- chill idle music (lo-fi / anime-adventure bed) ----------
-   Original procedural loop. Quiet by default, own volume bus (not SFX master),
-   same compressor / playback session so it works with the ringer off. */
+   Original procedural loop. Quiet by default, own volume bus (not SFX master).
+   Uses the "ambient" audio session so it mixes with other apps' music. */
 const IDLE_CHORDS: number[][] = [
   // 16 bars, 2 bars each: Gmaj7, Em7, Cmaj7, D9, Gmaj7, Bm7, Cmaj7, D6
   [196.0, 246.94, 293.66, 369.99],
@@ -654,7 +634,9 @@ export function holdIdle(on: boolean): void {
 
 function desiredIdle(): boolean {
   const s = getSettings();
-  if (!s.bgMusic || !gestured || idleHeld || pageHidden) return false;
+  if (!s.bgMusic || idleHeld || pageHidden) return false;
+  // needs a running audio context (autoplay allowed, or the user has touched the page)
+  if (!gestured && !audioLive) return false;
   try {
     if (document.visibilityState === "hidden") return false;
   } catch {

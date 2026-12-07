@@ -172,7 +172,15 @@ export function Cutscene(props: { days: Record<string, any>; yart: YartState; re
   const objectives = useMemo(() => todaysObjectives(now), [now]);
   const dateLabel = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
   // iOS only allows audio after a tap, so with sound on and no tap yet we show a one-tap gate first.
+  // If the browser lets audio start on its own, the gate is skipped.
   const [started, setStarted] = useState(() => !getSettings().sound || hasGesture());
+  useEffect(() => {
+    if (started) return;
+    const id = window.setInterval(() => {
+      if (hasGesture()) setStarted(true);
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [started]);
   const [beat, setBeat] = useState(1);
   const [chars, setChars] = useState(0);
   const [canSkip, setCanSkip] = useState(false);
