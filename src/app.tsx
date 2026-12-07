@@ -4,6 +4,8 @@ import { WORKOUT_CSS, GymMenuSheet, DayPickerSheet, WorkoutScreen, loadSessions,
 import type { Session, Draft } from "./workout";
 import { FOOD_CSS, FoodScreen, loadFood, saveFood, loadPresets, savePresets, loadTargets, saveTargets } from "./food";
 import { CAL_CSS, CalendarScreen } from "./calendar";
+import { YART_CSS, YartBar, AchievementsScreen, loadYart, saveYart } from "./yart";
+import type { YartState } from "./yart";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
 /* =====================================================================
@@ -1499,6 +1501,8 @@ function App() {
   const [wk, setWk] = useState<"log" | "history" | null>(null);
   const [food, setFood] = useState(false);
   const [cal, setCal] = useState(false);
+  const [ach, setAch] = useState(false);
+  const [yart, setYart] = useState<YartState>(() => loadYart());
   const [foodLog, setFoodLog] = useState<FoodLog>(() => loadFood());
   const [presets, setPresets] = useState<Preset[]>(() => loadPresets());
   const [targets, setTargets] = useState<Targets>(() => loadTargets());
@@ -1537,6 +1541,7 @@ function App() {
   useEffect(() => saveFood(foodLog), [foodLog]);
   useEffect(() => savePresets(presets), [presets]);
   useEffect(() => saveTargets(targets), [targets]);
+  useEffect(() => saveYart(yart), [yart]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setToday(new Date()), msUntilMidnight(new Date()) + 250);
@@ -1952,7 +1957,7 @@ function App() {
 
   return (
     <div className="app">
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS}</style>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -1989,6 +1994,15 @@ function App() {
           <span>{isDayEarned(day, confirmed[activeKey]) ? "+$10 earned" : habitsDoneCount(day) + " of 5 done"}</span>
         </button>
       ) : null}
+
+      <YartBar
+        date={activeKey}
+        todayKey={todayKey}
+        past={viewingPast}
+        state={yart}
+        setState={setYart}
+        onOpen={() => setAch(true)}
+      />
 
       <button
         className={"hero pressable" + (isHabitDone(hero, day) ? " done" : "")}
@@ -2165,6 +2179,19 @@ function App() {
         />
       ) : null}
 
+      {ach ? (
+        <AchievementsScreen
+          todayKey={todayKey}
+          state={yart}
+          setState={setYart}
+          onJumpDay={(k) => {
+            setAch(false);
+            setViewKey(k === todayKey ? null : k);
+          }}
+          onClose={() => setAch(false)}
+        />
+      ) : null}
+
       {sheet === "hygiene" || sheet === "brush" ? (
         <div className="sheet" role="dialog" aria-label="Hygiene">
           <div className="handle" />
@@ -2321,6 +2348,19 @@ function App() {
                     }}
                   >
                     Calendar
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+                <div className="extras-row">
+                  <button
+                    className="extras-item"
+                    role="menuitem"
+                    onClick={() => {
+                      closeExtras();
+                      setAch(true);
+                    }}
+                  >
+                    Achievements
                     <span aria-hidden="true">›</span>
                   </button>
                 </div>
