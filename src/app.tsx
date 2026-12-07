@@ -6,6 +6,7 @@ import { FOOD_CSS, FoodScreen, loadFood, saveFood, loadPresets, savePresets, loa
 import { CAL_CSS, CalendarScreen } from "./calendar";
 import { YART_CSS, YartBar, AchievementsScreen, loadYart, saveYart, currentStreak, bestStreak } from "./yart";
 import { THEME_CSS } from "./theme";
+import { burst, initFx, FX_CSS } from "./fx";
 import type { YartState } from "./yart";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
@@ -46,11 +47,11 @@ type Goal = { name: string; amount: number };
 const HABIT_ORDER: HabitId[] = ["gym", "cook", "hygiene", "steps", "pray"];
 
 const COLORS: Record<HabitId, { accent: string; soft: string; deep: string }> = {
-  gym: { accent: "#3DCF7A", soft: "rgba(61,207,122,.18)", deep: "#1B8A4A" },
-  cook: { accent: "#E8A03D", soft: "rgba(232,160,61,.18)", deep: "#A66B14" },
-  hygiene: { accent: "#3DB8C8", soft: "rgba(61,184,200,.18)", deep: "#1A7A88" },
-  steps: { accent: "#8B84F0", soft: "rgba(139,132,240,.18)", deep: "#534BC0" },
-  pray: { accent: "#D4B15A", soft: "rgba(212,177,90,.20)", deep: "#8A6E22" },
+  gym: { accent: "#FF3B3B", soft: "rgba(255,59,59,.22)", deep: "#B0122A" },
+  cook: { accent: "#FFB020", soft: "rgba(255,176,32,.2)", deep: "#B07400" },
+  hygiene: { accent: "#3A9BFF", soft: "rgba(58,155,255,.22)", deep: "#1B5FB8" },
+  steps: { accent: "#2ED3A8", soft: "rgba(46,211,168,.2)", deep: "#14917A" },
+  pray: { accent: "#F7DE9A", soft: "rgba(247,222,154,.2)", deep: "#B5963C" },
 };
 
 const LABELS: Record<HabitId, string> = {
@@ -392,7 +393,7 @@ input { font-family: inherit; font-size: 16px; }
 .icon-btn:active { transform: scale(.92); background: var(--card-2); }
 
 .hero, .tile, .row, .chip, .fab, .add-btn, .icon-btn, .sheet-close {
-  transition: transform 280ms var(--spring), box-shadow 220ms var(--ease), background 280ms var(--ease), border-color 280ms var(--ease);
+  transition: scale 260ms var(--spring), transform 280ms var(--spring), box-shadow 220ms var(--ease), background 280ms var(--ease), border-color 280ms var(--ease);
 }
 .pressable:active { transform: scale(.96); }
 
@@ -1610,6 +1611,7 @@ function App() {
     const next = fn(cloneDay(cur));
     const becameComplete = !isDayComplete(cur) && isDayComplete(next);
     const leftComplete = isDayComplete(cur) && !isDayComplete(next);
+    if (HABIT_ORDER.some((hid) => !isHabitDone(hid, cur) && isHabitDone(hid, next))) burst();
     setDays((prev) => ({ ...prev, [key]: next }));
     if (leftComplete && confirmedRef.current[key]) {
       setConfirmed((c) => {
@@ -1950,15 +1952,16 @@ function App() {
   const cardStyle = (id: HabitId, done: boolean): any => {
     const c = COLORS[id];
     return {
-      background: done ? "linear-gradient(180deg, " + c.soft + " 0%, #181B20 100%)" : undefined,
-      boxShadow: done ? "0 10px 28px " + c.soft + ", 0 0 0 1px " + c.accent + "55" : undefined,
-      borderColor: done ? c.accent + "66" : undefined,
+      "--acc": c.accent,
+      "--acc-soft": c.soft,
+      background: done ? "linear-gradient(150deg, " + c.accent + "66 0%, " + c.accent + "26 42%, #1a0710 100%)" : undefined,
+      boxShadow: done ? "5px 6px 0 " + c.accent + ", 0 0 30px " + c.accent + "55, inset 0 0 0 1.5px rgba(255,255,255,.14)" : undefined,
     };
   };
 
   return (
     <div className="app">
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS}</style>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -2711,4 +2714,5 @@ function App() {
 }
 
 const root = document.getElementById("root");
+initFx();
 if (root) createRoot(root).render(<App />);

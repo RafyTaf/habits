@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { burst } from "./fx";
 
 /* =====================================================================
    Lock the Yart — daily cart-lock log, streak, and achievements.
@@ -211,6 +212,66 @@ function IcoCheck({ size = 14 }: { size?: number }) {
   );
 }
 
+
+export const bountyOf = (days: number): string => "$" + (days * 10000).toLocaleString("en-US");
+
+/* Power-up tier by streak: more days = bigger, hotter aura. */
+export function flameTier(streak: number): number {
+  if (streak >= 30) return 5;
+  if (streak >= 14) return 4;
+  if (streak >= 7) return 3;
+  if (streak >= 3) return 2;
+  if (streak >= 1) return 1;
+  return 0;
+}
+const FLAME_COLORS: [string, string, string][] = [
+  ["#6b6b73", "#3a3a40", "#6b6b73"],
+  ["#FF9A3C", "#E8420F", "#FF6B2B"],
+  ["#FFB02E", "#F0230F", "#FF4A1F"],
+  ["#FFD23F", "#E10600", "#FF3B1F"],
+  ["#FFF2B0", "#FF4A1F", "#FFB02E"],
+  ["#FFFFFF", "#FFC83D", "#FFE27A"],
+];
+export function Flame({ streak, size = 52, label = true }: { streak: number; size?: number; label?: boolean }) {
+  const tier = flameTier(streak);
+  const [a, b, glow] = FLAME_COLORS[tier];
+  const gid = "fl" + tier + "-" + size;
+  return (
+    <span
+      className={"yt-flame t" + tier}
+      style={{ width: size, height: Math.round(size * 1.18), ["--fa" as any]: glow, ["--fs" as any]: String(0.5 + tier * 0.22), ["--sz" as any]: size + "px" }}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 60 72" width="100%" height="100%" overflow="visible">
+        <defs>
+          <linearGradient id={gid} x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0" stopColor={b} />
+            <stop offset="1" stopColor={a} />
+          </linearGradient>
+        </defs>
+        <path
+          className="yt-flame-body"
+          d="M30 3 C34 15 50 22 50 42 C50 58 41 69 30 69 C19 69 10 58 10 42 C10 34 14 28 18 24 C18 31 22 34 25 34 C23 22 26 11 30 3 Z"
+          fill={"url(#" + gid + ")"}
+          stroke="#0a0103"
+          strokeWidth="3.2"
+          strokeLinejoin="round"
+        />
+        <path
+          className="yt-flame-core"
+          d="M30 30 C33 38 40 41 40 52 C40 60 35 65 30 65 C25 65 20 60 20 52 C20 44 27 40 30 30 Z"
+          fill={tier >= 3 ? "#FFF6CC" : a}
+          opacity={tier === 0 ? 0.35 : 0.9}
+        />
+      </svg>
+      {label ? <b className="yt-flame-n">{streak}</b> : null}
+      {tier >= 2 ? <i className="yt-spark s1" /> : null}
+      {tier >= 3 ? <i className="yt-spark s2" /> : null}
+      {tier >= 4 ? <i className="yt-spark s3" /> : null}
+    </span>
+  );
+}
+
 function buzz(ms = 10): void {
   try {
     if ("vibrate" in navigator) navigator.vibrate(ms);
@@ -233,12 +294,19 @@ export function YartBar(props: {
   const set = (next: YartMark | null): void => {
     props.setState((s) => setMark(s, props.date, next, props.todayKey));
     buzz(next === "locked" ? 14 : 8);
+    if (next === "locked") {
+      const after = currentStreak({ ...props.state.marks, [props.date]: "locked" }, props.todayKey);
+      if ([3, 7, 14, 21, 30, 60, 100].indexOf(after) >= 0 && after > streak) burst("POWER UP!", { big: true, center: true });
+      else burst("CLICK!");
+    }
   };
   const streakLabel = streak === 1 ? "1 day" : streak + " days";
   return (
     <div className={"yt-bar" + (mark === "locked" ? " on" : "") + (mark === "not" ? " off" : "")}>
       <button className="yt-left" onClick={props.onOpen} aria-label={"Lock the Yart, " + streakLabel + " streak, best " + best + ". Open achievements."}>
-        <span className="yt-ico">{mark === "not" ? <IcoLockOpen /> : <IcoLock />}</span>
+        <span className="yt-ico">
+          <Flame streak={streak} size={44} />
+        </span>
         <span className="yt-copy">
           <b>Lock the Yart</b>
           <em>
@@ -286,19 +354,35 @@ function AchievementCard(props: {
   const [confirm, setConfirm] = useState(false);
   useEffect(() => setConfirm(false), [left]);
 
+  const bounty = bountyOf(def.unlockStreak);
+  const nodes = def.unlockStreak <= 14 ? def.unlockStreak : 0;
   return (
     <article className={"yt-ach" + (unlocked ? " open" : "")} aria-label={def.title}>
+      <span className="yt-nail l" />
+      <span className="yt-nail r" />
+      <div className="yt-ach-top">
+        <span className="yt-wanted">{unlocked ? "CLAIMED" : "REWARD"}</span>
+      </div>
       <header className="yt-ach-h">
-        <div>
+        <div className="yt-emblem" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="100%" height="100%">
+            <circle cx="32" cy="32" r="28" fill="#f4e2b0" stroke="#3a1f10" strokeWidth="3" />
+            <circle cx="32" cy="32" r="22" fill="none" stroke="#b8862b" strokeWidth="2" strokeDasharray="3 3" />
+            <path d="M32 11l5 12 13 1-10 8 3 13-11-7-11 7 3-13-10-8 13-1z" fill="#C41E3A" stroke="#3a1f10" strokeWidth="2" strokeLinejoin="round" />
+            <rect x="24" y="36" width="16" height="13" rx="2" fill="#E8B84A" stroke="#3a1f10" strokeWidth="2.4" />
+            <path d="M27 36v-4a5 5 0 0110 0v4" fill="none" stroke="#3a1f10" strokeWidth="2.6" />
+          </svg>
+        </div>
+        <div className="yt-ach-txt">
           <h3>{def.title}</h3>
           <p>{def.blurb}</p>
         </div>
-        {unlocked ? (
-          <span className="yt-badge ok">Unlocked</span>
-        ) : (
-          <span className="yt-badge">Locked</span>
-        )}
       </header>
+      <div className="yt-bounty-row">
+        <span>Bounty</span>
+        <b>{bounty}</b>
+        {unlocked ? <span className="yt-badge ok">Unlocked</span> : <span className="yt-badge">Locked</span>}
+      </div>
 
       {!unlocked ? (
         <div className="yt-prog">
@@ -308,8 +392,15 @@ function AchievementCard(props: {
               {progress}/{def.unlockStreak} days
             </b>
           </div>
-          <div className="yt-prog-bar" role="progressbar" aria-valuemin={0} aria-valuemax={def.unlockStreak} aria-valuenow={progress} aria-label={"Progress, " + progress + " of " + def.unlockStreak + " days"}>
+          <div className={"yt-prog-bar" + (nodes ? " trail" : "")} role="progressbar" aria-valuemin={0} aria-valuemax={def.unlockStreak} aria-valuenow={progress} aria-label={"Progress, " + progress + " of " + def.unlockStreak + " days"}>
             <span style={{ width: (progress / def.unlockStreak) * 100 + "%" }} />
+            {nodes
+              ? Array.from({ length: nodes }).map((_, i) => (
+                  <i key={i} className={"yt-stop" + (i < progress ? " on" : "") + (i === nodes - 1 ? " end" : "")} style={{ left: ((i + 1) / nodes) * 100 + "%" }}>
+                    {i === nodes - 1 ? "X" : ""}
+                  </i>
+                ))
+              : null}
           </div>
           {best > 0 && best !== streak ? <p className="yt-prog-note">Best streak so far: {best} days</p> : null}
         </div>
@@ -336,6 +427,7 @@ function AchievementCard(props: {
               }
               props.onUse();
               setConfirm(false);
+              burst("BOUNTY!", { big: true, center: true });
             }}
           >
             {left <= 0 ? "Used this week" : confirm ? "Tap again to use it" : "Use it"}
@@ -374,6 +466,7 @@ export function AchievementsScreen(props: {
   const setDay = (date: string, mark: YartMark | null): void => {
     props.setState((s) => setMark(s, date, mark, props.todayKey));
     buzz();
+    if (mark === "locked") burst("CLICK!");
   };
   const useIt = (def: AchievementDef): void => {
     props.setState((s) => {
@@ -399,15 +492,31 @@ export function AchievementsScreen(props: {
 
       <div className="yt-scroll">
         <div className="yt-hero">
-          <div className="yt-hero-nums">
-            <div>
-              <b>{streak}</b>
-              <span>Current streak</span>
+          <div className="yt-poster-wrap">
+          <div className="yt-poster">
+            <span className="yt-nail l" />
+            <span className="yt-nail r" />
+            <p className="yt-poster-k">WANTED</p>
+            <p className="yt-poster-s">for locking the yart</p>
+            <div className="yt-poster-mid">
+              <Flame streak={streak} size={74} label={false} />
+              <div className="yt-poster-nums">
+                <div>
+                  <b>{streak}</b>
+                  <span>Current streak</span>
+                </div>
+                <div>
+                  <b>{best}</b>
+                  <span>Best streak</span>
+                </div>
+              </div>
             </div>
-            <div>
-              <b>{best}</b>
-              <span>Best streak</span>
-            </div>
+            <p className="yt-poster-bounty">
+              <small>Bounty</small>
+              {bountyOf(streak)}
+            </p>
+            <p className="yt-poster-rec">Record bounty {bountyOf(best)}</p>
+          </div>
           </div>
           <p className="yt-hero-sub">Tap Locked at the top of each day when the box stays locked until unlock time.</p>
         </div>
@@ -530,7 +639,7 @@ export const YART_CSS = `
   background: var(--card); border: 1px solid var(--line);
   margin-bottom: 10px;
 }
-.yt-ach.open { border-color: rgba(61,207,122,.28); }
+.yt-ach.open { border-color: rgba(255,200,61,.28); }
 .yt-ach-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .yt-ach-h h3 { margin: 0; font-size: 17px; font-weight: 750; letter-spacing: -.02em; }
 .yt-ach-h p { margin: 4px 0 0; font-size: 13px; font-weight: 500; color: var(--text-2); line-height: 1.4; }
@@ -539,7 +648,7 @@ export const YART_CSS = `
   background: rgba(255,255,255,.06); color: var(--text-3);
   font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
 }
-.yt-badge.ok { background: rgba(61,207,122,.16); color: #3DCF7A; }
+.yt-badge.ok { background: rgba(255,200,61,.16); color: #FFC83D; }
 .yt-prog, .yt-use { margin-top: 14px; }
 .yt-prog-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
 .yt-prog-top span { font-size: 12px; font-weight: 600; color: var(--text-3); }
@@ -549,8 +658,8 @@ export const YART_CSS = `
 .yt-prog-note { margin: 8px 0 0; font-size: 12px; font-weight: 500; color: var(--text-3); line-height: 1.4; }
 .yt-go {
   width: 100%; height: 48px; margin-top: 12px; border-radius: 16px;
-  background: #3DCF7A; color: #0B0C0E; font-size: 16px; font-weight: 800;
-  box-shadow: 0 0 18px rgba(61,207,122,.25);
+  background: #FFC83D; color: #0B0C0E; font-size: 16px; font-weight: 800;
+  box-shadow: 0 0 18px rgba(255,200,61,.25);
 }
 .yt-go:active { transform: scale(.97); }
 .yt-go:disabled { background: var(--card-2); color: var(--text-3); box-shadow: none; transform: none; }

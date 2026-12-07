@@ -887,8 +887,8 @@ export function FoodScreen(props: {
 
         <div className="fd-hero">
           <div className="fd-rings">
-            <Ring value={total.cal} target={t.cal} color="#E8A03D" label="Calories" unit="cal" />
-            <Ring value={total.p} target={t.p} color="#3DCF7A" label="Protein" unit="g" />
+            <Ring value={total.cal} target={t.cal} color="#FFB020" label="Calories" unit="cal" />
+            <Ring value={total.p} target={t.p} color="#FF4D5E" label="Protein" unit="g" />
           </div>
           <p className="fd-status">
             {calLeft >= 0 ? (
@@ -1059,7 +1059,7 @@ export const FOOD_CSS = `
 .fd-rings { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; justify-items: center; }
 .fd-ring-col { text-align: center; }
 .fd-ring { position: relative; width: 132px; height: 132px; margin: 0 auto; }
-.fd-ring.hit { filter: drop-shadow(0 0 12px rgba(61,207,122,.45)); }
+.fd-ring.hit { filter: drop-shadow(0 0 12px rgba(255,200,61,.45)); }
 .fd-ring-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
 .fd-ring-mid b { font-size: 28px; font-weight: 700; letter-spacing: -.04em; font-variant-numeric: tabular-nums; line-height: 1; }
 .fd-ring-mid span { margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
@@ -1068,7 +1068,7 @@ export const FOOD_CSS = `
 .fd-status { margin: 14px 0 0; text-align: center; font-size: 14px; font-weight: 500; color: var(--text-2); }
 .fd-status b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
 .fd-status b.over { color: #FF7A73; }
-.fd-status b.good { color: #3DCF7A; }
+.fd-status b.good { color: #FFC83D; }
 .fd-minis { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; padding: 0 4px; }
 .fd-mini-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
 .fd-mini-top b { color: var(--text); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1081,7 +1081,7 @@ export const FOOD_CSS = `
 .fd-clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
 .fd-slot-num { text-align: right; font-size: 12px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .fd-slot-num b { display: block; font-size: 15px; color: var(--text); font-weight: 700; }
-.fd-slot-num i { display: block; font-style: normal; font-size: 12px; color: #3DCF7A; font-weight: 600; margin-top: 1px; }
+.fd-slot-num i { display: block; font-style: normal; font-size: 12px; color: #FFC83D; font-weight: 600; margin-top: 1px; }
 .fd-slot-num b + * { }
 .fd-eaten { width: 24px; height: 24px; border-radius: 99px; background: #E8A03D; color: #0B0C0E; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .fd-fine { margin: 6px 8px 0; font-size: 12px; font-weight: 500; color: var(--text-3); text-align: center; line-height: 1.4; }
@@ -1095,15 +1095,15 @@ export const FOOD_CSS = `
 .fd-label i { text-transform: none; letter-spacing: 0; font-style: normal; font-weight: 500; }
 .fd-note { margin: 10px 0 0; padding: 9px 12px; border-radius: 12px; background: rgba(232,160,61,.12); border: 1px solid rgba(232,160,61,.28); font-size: 13px; font-weight: 600; color: #F0B866; line-height: 1.4; }
 .fd-logged { display: flex; flex-direction: column; gap: 8px; }
-.fd-item { display: flex; align-items: center; gap: 8px; padding: 10px 6px 10px 14px; border-radius: 16px; background: rgba(61,207,122,.08); border: 1px solid rgba(61,207,122,.25); }
+.fd-item { display: flex; align-items: center; gap: 8px; padding: 10px 6px 10px 14px; border-radius: 16px; background: rgba(255,200,61,.08); border: 1px solid rgba(255,200,61,.25); }
 .fd-item-main { flex: 1; min-width: 0; }
 .fd-item-main b { font-size: 16px; font-weight: 650; }
-.fd-item-main b em { font-style: normal; color: #3DCF7A; }
+.fd-item-main b em { font-style: normal; color: #FFC83D; }
 .fd-item-main p { margin: 2px 0 0; font-size: 12px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .fd-x { width: 38px; height: 38px; border-radius: 12px; color: var(--text-2); font-size: 22px; line-height: 1; flex-shrink: 0; }
 .fd-x:active { background: var(--card-2); }
 .fd-preset { display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 10px 14px; margin-bottom: 8px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); transition: background 240ms var(--ease), border-color 240ms var(--ease); }
-.fd-preset.flash { background: rgba(61,207,122,.14); border-color: rgba(61,207,122,.5); }
+.fd-preset.flash { background: rgba(255,200,61,.14); border-color: rgba(255,200,61,.5); }
 .fd-preset-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .fd-preset-name b { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .fd-preset-main p { margin: 3px 0 0; font-size: 12px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -1114,7 +1114,7 @@ export const FOOD_CSS = `
 .fd-step button:disabled { color: var(--text-3); opacity: .5; }
 .fd-step button:active:not(:disabled) { background: var(--card-2); border-radius: 10px; }
 .fd-step span { min-width: 24px; text-align: center; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.fd-log { flex: 1; height: 40px; border-radius: 12px; background: #3DCF7A; color: #0B0C0E; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 0 14px rgba(61,207,122,.2); }
+.fd-log { flex: 1; height: 40px; border-radius: 12px; background: #FFC83D; color: #0B0C0E; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 0 14px rgba(255,200,61,.2); }
 .fd-log:active { transform: scale(.96); }
 .fd-edit { width: 40px; height: 40px; border-radius: 12px; color: var(--text-3); display: flex; align-items: center; justify-content: center; }
 .fd-edit:active { background: var(--card-2); }
@@ -1136,12 +1136,12 @@ export const FOOD_CSS = `
 .fd-toggle i { display: block; margin-top: 2px; font-style: normal; font-size: 12px; font-weight: 500; color: var(--text-3); }
 .fd-sw { width: 46px; height: 28px; border-radius: 99px; background: rgba(255,255,255,.14); position: relative; flex-shrink: 0; transition: background 200ms var(--ease); }
 .fd-sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 240ms var(--spring); }
-.fd-sw.on { background: #3DCF7A; }
+.fd-sw.on { background: #FFC83D; }
 .fd-sw.on::after { transform: translateX(18px); }
-.fd-go { width: 100%; height: 52px; margin-top: 16px; border-radius: 16px; background: #3DCF7A; color: #0B0C0E; font-size: 17px; font-weight: 800; box-shadow: 0 0 18px rgba(61,207,122,.25); flex-shrink: 0; }
+.fd-go { width: 100%; height: 52px; margin-top: 16px; border-radius: 16px; background: #FFC83D; color: #0B0C0E; font-size: 17px; font-weight: 800; box-shadow: 0 0 18px rgba(255,200,61,.25); flex-shrink: 0; }
 .fd-go:active { transform: scale(.97); }
 .fd-go:disabled { background: var(--card-2); color: var(--text-3); box-shadow: none; transform: none; }
-.fd-hit { padding: 3px 9px; border-radius: 99px; background: rgba(61,207,122,.16); color: #3DCF7A; font-size: 11px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
+.fd-hit { padding: 3px 9px; border-radius: 99px; background: rgba(255,200,61,.16); color: #FFC83D; font-size: 11px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .fd-screen, .fd-toast { animation: none !important; }

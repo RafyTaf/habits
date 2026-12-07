@@ -782,33 +782,33 @@ export const WORKOUT_CSS = `
 .wk-ico {
   width: 44px; height: 44px; border-radius: 14px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(61,207,122,.18); color: #3DCF7A;
+  background: rgba(255,200,61,.18); color: #FFC83D;
 }
 .wk-ico.plain { background: var(--card-2); color: var(--text-2); }
-.row.wk-row-main { border-color: rgba(61,207,122,.4); background: linear-gradient(180deg, rgba(61,207,122,.12) 0%, var(--card) 100%); }
+.row.wk-row-main { border-color: rgba(255,200,61,.4); background: linear-gradient(180deg, rgba(255,200,61,.12) 0%, var(--card) 100%); }
 .wk-badge {
   width: 48px; height: 48px; border-radius: 15px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
   background: var(--card-2); color: var(--text-2);
   font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
 }
-.wk-day.on { border-color: rgba(61,207,122,.6); background: linear-gradient(180deg, rgba(61,207,122,.12) 0%, var(--card) 100%); }
-.wk-day.on .wk-badge { background: rgba(61,207,122,.2); color: #3DCF7A; }
+.wk-day.on { border-color: rgba(255,200,61,.6); background: linear-gradient(180deg, rgba(255,200,61,.12) 0%, var(--card) 100%); }
+.wk-day.on .wk-badge { background: rgba(255,200,61,.2); color: #FFC83D; }
 .wk-today {
   margin-left: 8px; padding: 2px 8px; border-radius: 99px;
   font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-  background: rgba(61,207,122,.18); color: #3DCF7A; vertical-align: 2px;
+  background: rgba(255,200,61,.18); color: #FFC83D; vertical-align: 2px;
 }
 .wk-radio {
   width: 24px; height: 24px; border-radius: 99px; flex-shrink: 0;
   border: 2px solid rgba(255,255,255,.22);
 }
-.wk-radio.on { border: 7px solid #3DCF7A; }
+.wk-radio.on { border: 7px solid #FFC83D; }
 .wk-go {
   width: 100%; height: 52px; margin-top: 14px; flex-shrink: 0;
-  border-radius: 16px; background: #3DCF7A; color: #0B0C0E;
+  border-radius: 16px; background: #FFC83D; color: #0B0C0E;
   font-size: 17px; font-weight: 800;
-  box-shadow: 0 0 18px rgba(61,207,122,.25);
+  box-shadow: 0 0 18px rgba(255,200,61,.25);
 }
 .wk-go:active { transform: scale(.97); }
 .wk-go:disabled { background: var(--card-2); color: var(--text-3); box-shadow: none; transform: none; }
@@ -832,7 +832,7 @@ export const WORKOUT_CSS = `
 .wk-top-mid h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
 .wk-top-mid p { margin: 2px 0 0; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .wk-progress { height: 4px; margin: 0 16px 6px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; flex-shrink: 0; }
-.wk-progress span { display: block; height: 100%; border-radius: 99px; background: #3DCF7A; transition: width 360ms var(--ease); }
+.wk-progress span { display: block; height: 100%; border-radius: 99px; background: #FFC83D; transition: width 360ms var(--ease); }
 .wk-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 0; -webkit-overflow-scrolling: touch; }
 .wk-bar {
   position: absolute; left: 0; right: 0; bottom: 0;
@@ -866,8 +866,8 @@ export const WORKOUT_CSS = `
   font-size: 12px; font-weight: 600; color: var(--text-2);
   display: inline-flex; align-items: center; gap: 4px;
 }
-.wk-pill.goal { background: rgba(61,207,122,.14); color: #3DCF7A; }
-.wk-pill.beat { background: rgba(61,207,122,.2); color: #3DCF7A; }
+.wk-pill.goal { background: rgba(255,200,61,.14); color: #FFC83D; }
+.wk-pill.beat { background: rgba(255,200,61,.2); color: #FFC83D; }
 .wk-note { margin: 4px 0 0; font-size: 13px; font-weight: 500; color: var(--text-3); }
 .wk-hint {
   margin: 8px 0 2px; padding: 8px 11px; border-radius: 12px;
@@ -883,8 +883,8 @@ export const WORKOUT_CSS = `
   display: flex; align-items: center; justify-content: center;
   font-size: 12px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums;
 }
-.wk-set.filled .wk-n { background: rgba(61,207,122,.18); color: #3DCF7A; }
-.wk-set.beat .wk-n { background: #3DCF7A; color: #0B0C0E; }
+.wk-set.filled .wk-n { background: rgba(255,200,61,.18); color: #FFC83D; }
+.wk-set.beat .wk-n { background: #FFC83D; color: #0B0C0E; }
 .wk-last {
   min-width: 0; text-align: left; font-size: 12px; font-weight: 600; color: var(--text-2);
   padding: 7px 8px; border-radius: 10px; background: rgba(255,255,255,.04);
@@ -899,7 +899,7 @@ export const WORKOUT_CSS = `
 }
 .wk-in::placeholder { color: rgba(255,255,255,.3); font-weight: 500; }
 .wk-in:focus { border-color: var(--line-strong); }
-.wk-set.beat .wk-in { border-color: rgba(61,207,122,.55); background: rgba(61,207,122,.08); }
+.wk-set.beat .wk-in { border-color: rgba(255,200,61,.55); background: rgba(255,200,61,.08); }
 .wk-x { width: 26px; height: 34px; color: var(--text-3); font-size: 20px; line-height: 1; }
 .wk-x:disabled { opacity: .25; }
 .wk-add {
@@ -928,8 +928,8 @@ export const WORKOUT_CSS = `
 .wk-stat span { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .wk-spark { display: flex; align-items: flex-end; justify-content: center; gap: 6px; height: 60px; padding: 0 4px; }
 .wk-bar-col { flex: 0 1 30px; min-width: 0; display: flex; align-items: flex-end; height: 100%; }
-.wk-sbar { width: 100%; border-radius: 6px 6px 3px 3px; background: rgba(61,207,122,.35); }
-.wk-sbar.now { background: #3DCF7A; }
+.wk-sbar { width: 100%; border-radius: 6px 6px 3px 3px; background: rgba(255,200,61,.35); }
+.wk-sbar.now { background: #FFC83D; }
 .wk-spark-note { margin: 6px 0 12px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); text-align: center; }
 .wk-hist-list { display: flex; flex-direction: column; gap: 8px; }
 .wk-hist-item { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; }
