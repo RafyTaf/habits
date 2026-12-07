@@ -1,4 +1,4 @@
-const CACHE = "habits-v13";
+const CACHE = "habits-v14";
 const ASSETS = [
   "./",
   "./index.html",
@@ -9,6 +9,10 @@ const ASSETS = [
   "./icon-512.png",
   "./icon-192-maskable.png",
   "./icon-512-maskable.png",
+  "./fonts/oswald-400.woff2",
+  "./fonts/oswald-600.woff2",
+  "./fonts/oswald-700.woff2",
+  "./fonts/bangers-400.woff2",
   "./tasks.json"
 ];
 

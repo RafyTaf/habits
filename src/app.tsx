@@ -5,6 +5,7 @@ import type { Session, Draft } from "./workout";
 import { FOOD_CSS, FoodScreen, loadFood, saveFood, loadPresets, savePresets, loadTargets, saveTargets } from "./food";
 import { CAL_CSS, CalendarScreen } from "./calendar";
 import { YART_CSS, YartBar, AchievementsScreen, loadYart, saveYart, currentStreak, bestStreak } from "./yart";
+import { THEME_CSS } from "./theme";
 import type { YartState } from "./yart";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
@@ -302,16 +303,16 @@ function buzz(ms = 10): void {
 
 const CSS = `
 :root {
-  --bg: #0B0C0E;
-  --bg-elev: #121417;
-  --card: #181B20;
-  --card-2: #1E2228;
-  --line: rgba(255,255,255,.08);
-  --line-strong: rgba(255,255,255,.14);
-  --text: #F4F4F5;
-  --text-2: #9A9AA3;
-  --text-3: #6E6E76;
-  --red: #FF453A;
+  --bg: #110609;
+  --bg-elev: #1A0A0E;
+  --card: #1E0C10;
+  --card-2: #2A1216;
+  --line: rgba(255,72,72,.13);
+  --line-strong: rgba(255,92,92,.26);
+  --text: #F8F1F1;
+  --text-2: #C9B4B4;
+  --text-3: #8E7373;
+  --red: #FF3B3B;
   --shadow: 0 18px 40px rgba(0,0,0,.38);
   --radius-xl: 28px;
   --radius-lg: 22px;
@@ -1957,7 +1958,7 @@ function App() {
 
   return (
     <div className="app">
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS}</style>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>

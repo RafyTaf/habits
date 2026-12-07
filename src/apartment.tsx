@@ -56,7 +56,7 @@ function prefersReduced(): boolean {
 }
 
 const C = {
-  bg: 0x0b0c0e,
+  bg: 0x110609,
   floor: 0x353940,
   floor2: 0x2e3238,
   wall: 0x555a63,
@@ -362,9 +362,9 @@ export function ApartmentView(props: {
     const target = new THREE.Vector3(0.15, 0.15, 0.15);
     const tmp = new THREE.Vector3();
 
-    const hemi = new THREE.HemisphereLight(0xd0d6e0, 0x2a2c30, 1.05);
+    const hemi = new THREE.HemisphereLight(0xe8d0d0, 0x2a1014, 1.05);
     scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xfff5ea, 1.25);
+    const key = new THREE.DirectionalLight(0xffe8e0, 1.2);
     key.position.set(5, 12, 8);
     scene.add(key);
     const fill = new THREE.DirectionalLight(0xa8b8d0, 0.5);
