@@ -247,7 +247,7 @@ button { transition: scale 260ms var(--spring); }
   color: #fff; text-shadow: 2px 3px 0 var(--ink); -webkit-text-stroke: 1px var(--ink); paint-order: stroke fill;
 }
 .fd-top-mid p, .wk-top-mid p, .cal-top-mid p, .yt-top-mid p { color: rgba(255,255,255,.88); font-family: var(--font-display); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; font-size: 11px; }
-.fd-back, .wk-back, .yt-back, .cal-back, .cal-reset, .apt-reset {
+.fd-back, .wk-back, .yt-back, .cal-back, .cal-reset {
   background: var(--ink); color: #fff; border: 2px solid var(--ink); box-shadow: 2px 3px 0 rgba(0,0,0,.4);
   font-family: var(--font-display); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; font-size: 13px;
 }
@@ -264,8 +264,8 @@ button { transition: scale 260ms var(--spring); }
 .fd-slot, .fd-item, .fd-preset, .wk-hist-item { box-shadow: 3px 4px 0 rgba(179, 6, 27, .6); }
 .cal-row.cur .cal-card { box-shadow: 4px 5px 0 var(--gold); }
 .wk-card-title, .fd-slot-num, .fd-label, .cal-time, .wk-ss-label { font-family: var(--font-display); letter-spacing: .05em; }
-.cal-seg, .cal-viewseg, .wk-seg { border: 2.5px solid var(--ink); background: #170509; box-shadow: 2px 3px 0 var(--deep); }
-.cal-seg button.on, .cal-viewseg button.on, .wk-seg button.on { background: linear-gradient(180deg, #ff5a49, #d90a20); color: #fff; }
+.cal-seg, .wk-seg { border: 2.5px solid var(--ink); background: #170509; box-shadow: 2px 3px 0 var(--deep); }
+.cal-seg button.on, .wk-seg button.on { background: linear-gradient(180deg, #ff5a49, #d90a20); color: #fff; }
 
 /* ---------- Lock the Yart + flame power-up ---------- */
 .yt-bar {
@@ -372,42 +372,20 @@ button { transition: scale 260ms var(--spring); }
 .yt-hday b { font-family: var(--font-display); letter-spacing: .05em; text-transform: uppercase; }
 .yt-top-r { min-width: 62px; }
 
-/* ---------- calendar / 3D scene chrome ---------- */
-.apt-yart { background: var(--ink); border: 2px solid var(--gold); color: #fff; box-shadow: 3px 3px 0 var(--deep); }
-.apt-yart b { color: var(--gold); font-family: var(--font-impact); letter-spacing: .06em; font-size: 16px; }
+/* ---------- calendar chrome ---------- */
 .cal-row.cur .cal-card, .cal-now-t, .cal-now-line span, .cal-row.cur .cal-time { color: var(--gold); }
 
-/* 3D apartment stage */
-.apt-outer { margin-top: -2px; }
-.apt-wrap {
-  background:
-    radial-gradient(62% 46% at 50% 50%, rgba(255, 150, 70, .5) 0%, rgba(225, 6, 0, .28) 52%, transparent 78%),
-    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,.07) 0 2.6deg, transparent 2.6deg 9deg),
-    radial-gradient(rgba(255, 110, 90, .16) 1.2px, transparent 1.7px) 0 0 / 10px 10px;
-}
-.apt-reset { top: 8px; right: 10px; }
-.apt-label {
-  background: #fff6dc; color: var(--ink); border: 2.5px solid var(--ink); border-radius: 10px;
-  box-shadow: 2px 3px 0 var(--ink); max-width: 124px; padding: 3px 7px; gap: 5px;
-  backdrop-filter: none; -webkit-backdrop-filter: none; opacity: 1;
-}
-.apt-label::after {
-  content: ""; position: absolute; left: 50%; bottom: -10px; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); border-bottom: 0;
-}
-.apt-label.cur { background: var(--gold); border-color: var(--ink); box-shadow: 3px 3px 0 var(--deep); z-index: 3; }
-.apt-label.done { background: #d9f6df; border-color: var(--ink); }
-.apt-label.dim { opacity: .93; }
-.apt-label-ico { color: #14803a; font-size: 13px; font-weight: 900; }
-.apt-label.cur .apt-label-ico { color: var(--deep); }
-.apt-label-txt b { font-family: var(--font-display); font-weight: 700; font-size: 11.5px; line-height: 1.15; letter-spacing: .02em; color: var(--ink); text-transform: uppercase; }
-.apt-label-txt em { color: #5a3a30; font-weight: 700; }
-.apt-plumb { position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -100%); animation: plumb-bob 1.6s ease-in-out infinite; filter: drop-shadow(0 0 8px rgba(80, 255, 110, .75)); }
-.apt-plumb svg { display: block; animation: plumb-spin 2.4s ease-in-out infinite; }
-@keyframes plumb-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -7px; } }
-@keyframes plumb-spin { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.38); } }
-.cal-viewseg { margin: 4px 16px 10px; }
-.cal-viewseg button { background: var(--ink); border: 2px solid var(--ink); color: #d9c0bd; font-family: var(--font-display); text-transform: uppercase; letter-spacing: .08em; height: 32px; box-shadow: 0 3px 0 var(--deep); }
-.cal-viewseg button.on { background: linear-gradient(180deg, #FFE07A, #FFB800); color: var(--ink); }
+/* calendar toolbar (list only) */
+.cal-bar { display: flex; align-items: center; gap: 10px; margin: 6px 16px 8px; flex-shrink: 0; }
+.cal-bar .cal-seg { flex: 1; margin: 0; }
+.cal-seg button { position: relative; font-family: var(--font-display); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; font-size: 13px; color: #d9c0bd; }
+.cal-today-dot { position: absolute; top: 5px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); border: 1.5px solid var(--ink); }
+.cal-yart { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px; border-radius: 12px; background: var(--ink); border: 2.5px solid var(--gold); color: var(--gold); box-shadow: 2px 3px 0 var(--deep); }
+.cal-yart b { color: #fff; font-family: var(--font-impact); font-weight: 400; font-size: 20px; letter-spacing: .04em; line-height: 1; }
+.cal-yart:active { transform: scale(.94); }
+.cal-addpill { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px 0 9px; border-radius: 12px; background: linear-gradient(180deg, #FFE07A, #FFB800); color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 3px 0 var(--ink); font-family: var(--font-display); font-weight: 700; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
+.cal-addpill svg { width: 15px; height: 15px; }
+.cal-addpill:active { translate: 0 2px; box-shadow: 0 1px 0 var(--ink); }
 
 /* ---------- celebration ---------- */
 .cele-overlay {
@@ -432,8 +410,55 @@ button { transition: scale 260ms var(--spring); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .header::before { transform: none; }
-  .yt-flame, .yt-flame-core, .yt-spark, .apt-plumb, .apt-plumb svg { animation: none !important; }
+  .yt-flame, .yt-flame-core, .yt-spark { animation: none !important; }
   .yt-spark { display: none; }
   button:not(:disabled):active { scale: .98; }
 }
+
+/* ---------- in-app "Reduce motion" setting (mirrors the OS preference) ---------- */
+html.rm *, html.rm *::before, html.rm *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+html.rm .header::before { transform: none; }
+html.rm .yt-flame, html.rm .yt-flame-core, html.rm .yt-spark { animation: none !important; }
+html.rm .yt-spark { display: none; }
+
+/* ---------- Lock the Yart: padlock button ---------- */
+.yt-toggles button.yt-lockbtn { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 8px; isolation: isolate; }
+.yt-lk { position: relative; display: inline-flex; width: 22px; height: 24px; flex-shrink: 0; }
+.yt-lk svg { overflow: visible; display: block; }
+.yt-lk-sh { stroke: #c9a9a6; transform-box: fill-box; transform-origin: 100% 100%; transform: translateY(-3.5px) rotate(24deg); transition: transform 260ms cubic-bezier(.3,1.6,.5,1), stroke 200ms; }
+.yt-lk-body { fill: #4a1822; stroke: #c9a9a6; transition: fill 200ms, stroke 200ms; }
+.yt-lk-hole { stroke: #c9a9a6; }
+.yt-lk-ring { position: absolute; left: 50%; top: 62%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 3px solid #fff3b0; opacity: 0; pointer-events: none; }
+.yt-lk-t { position: relative; }
+.yt-lk-shine { position: absolute; inset: -2px; z-index: -1; pointer-events: none; opacity: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255,255,255,.85) 46%, rgba(255,255,255,.1) 56%, transparent 70%); transform: translateX(-120%); }
+.yt-lk-sp { position: absolute; left: 30%; top: 50%; width: 6px; height: 6px; margin: -3px; background: #FFF3B0; border: 1.5px solid #0a0103; rotate: 45deg; opacity: 0; pointer-events: none; }
+
+/* locked: closed padlock, gold body, steady glow */
+.yt-toggles button.yt-lockbtn.on { box-shadow: 0 4px 0 var(--ink), 0 0 18px rgba(255, 200, 61, .55), inset 0 0 0 2px rgba(255,255,255,.35); }
+.yt-lockbtn.on .yt-lk-sh { stroke: #0a0103; transform: none; }
+.yt-lockbtn.on .yt-lk-body { fill: #E10600; stroke: #0a0103; }
+.yt-lockbtn.on .yt-lk-hole { stroke: #FFE27A; }
+.yt-lockbtn.on .yt-lk-t { letter-spacing: .16em; }
+.yt-bar.on .yt-toggles button.yt-lockbtn.on { animation: yt-lk-glow 2.6s ease-in-out infinite alternate; }
+@keyframes yt-lk-glow { from { box-shadow: 0 4px 0 var(--ink), 0 0 10px rgba(255, 200, 61, .35), inset 0 0 0 2px rgba(255,255,255,.3); } to { box-shadow: 0 4px 0 var(--ink), 0 0 22px rgba(255, 200, 61, .75), inset 0 0 0 2px rgba(255,255,255,.45); } }
+
+/* the snap: shackle slams shut, body thunks, ring + sparks + shine */
+.yt-lockbtn.snap { animation: yt-lk-btn 520ms cubic-bezier(.2,1.4,.4,1) both, yt-lk-glow 2.6s ease-in-out 520ms infinite alternate !important; }
+@keyframes yt-lk-btn { 0% { scale: 1; } 18% { scale: .9; } 45% { scale: 1.07; } 70% { scale: .98; } 100% { scale: 1; } }
+.yt-lockbtn.snap .yt-lk-sh { animation: yt-lk-shut 420ms cubic-bezier(.5,0,.4,1.6) both; }
+@keyframes yt-lk-shut { 0% { transform: translateY(-5px) rotate(24deg); } 45% { transform: translateY(-6px) rotate(0deg); } 70% { transform: translateY(1.6px); } 100% { transform: none; } }
+.yt-lockbtn.snap .yt-lk { animation: yt-lk-thunk 520ms cubic-bezier(.2,1.6,.4,1) 180ms both; }
+@keyframes yt-lk-thunk { 0% { transform: none; } 35% { transform: scale(1.35) rotate(-8deg); } 70% { transform: scale(.95) rotate(3deg); } 100% { transform: none; } }
+.yt-lockbtn.snap .yt-lk-ring { animation: yt-lk-ring 620ms ease-out 230ms both; }
+@keyframes yt-lk-ring { 0% { opacity: 1; transform: scale(.4); } 100% { opacity: 0; transform: scale(5.5); } }
+.yt-lockbtn.snap .yt-lk-shine { animation: yt-lk-shine 700ms ease-out 260ms both; }
+@keyframes yt-lk-shine { 0% { opacity: 1; transform: translateX(-120%); } 100% { opacity: 1; transform: translateX(120%); } }
+.yt-lockbtn.snap .yt-lk-sp { animation: yt-lk-sp 640ms cubic-bezier(.2,.8,.3,1) 240ms both; }
+.yt-lk-sp.a { --dx: -26px; --dy: -22px; } .yt-lk-sp.b { --dx: 30px; --dy: -20px; } .yt-lk-sp.c { --dx: -22px; --dy: 18px; } .yt-lk-sp.d { --dx: 34px; --dy: 16px; }
+@keyframes yt-lk-sp { 0% { opacity: 1; transform: translate(0,0) scale(.4); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.1); } }
+.yt-lockbtn.snap .yt-lk-t { animation: yt-lk-word 520ms cubic-bezier(.2,1.5,.4,1) 200ms both; }
+@keyframes yt-lk-word { 0% { opacity: .2; transform: translateX(-6px) scale(.8); } 100% { opacity: 1; transform: none; } }
+html.rm .yt-lockbtn.snap, html.rm .yt-lockbtn.snap * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .yt-lockbtn.snap, .yt-lockbtn.snap * { animation: none !important; } }
 `;

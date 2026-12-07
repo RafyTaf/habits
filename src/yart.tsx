@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { burst } from "./fx";
+import { getSettings } from "./settings";
+import { play } from "./sound";
 
 /* =====================================================================
    Lock the Yart — daily cart-lock log, streak, and achievements.
@@ -274,7 +276,7 @@ export function Flame({ streak, size = 52, label = true }: { streak: number; siz
 
 function buzz(ms = 10): void {
   try {
-    if ("vibrate" in navigator) navigator.vibrate(ms);
+    if (getSettings().haptics && "vibrate" in navigator) navigator.vibrate(ms);
   } catch {
     /* ignore */
   }
@@ -291,9 +293,12 @@ export function YartBar(props: {
   const mark = props.state.marks[props.date] || null;
   const streak = currentStreak(props.state.marks, props.todayKey);
   const best = bestStreak(props.state.marks);
+  const [snap, setSnap] = useState(0);
   const set = (next: YartMark | null): void => {
     props.setState((s) => setMark(s, props.date, next, props.todayKey));
     buzz(next === "locked" ? 14 : 8);
+    play(next === "locked" ? "lock" : next === "not" ? "unlockBad" : "undo");
+    if (next === "locked") setSnap((n) => n + 1);
     if (next === "locked") {
       const after = currentStreak({ ...props.state.marks, [props.date]: "locked" }, props.todayKey);
       if ([3, 7, 14, 21, 30, 60, 100].indexOf(after) >= 0 && after > streak) burst("POWER UP!", { big: true, center: true });
@@ -320,11 +325,27 @@ export function YartBar(props: {
       </button>
       <div className="yt-toggles" role="group" aria-label="Lock the Yart for this day">
         <button
-          className={mark === "locked" ? "on" : ""}
+          className={"yt-lockbtn" + (mark === "locked" ? " on" : "") + (snap && mark === "locked" ? " snap" : "")}
+          key={"lk" + snap}
           aria-pressed={mark === "locked"}
+          aria-label={mark === "locked" ? "Locked for this day. Tap to clear." : "Lock it for this day"}
+          data-nosfx=""
           onClick={() => set(mark === "locked" ? null : "locked")}
         >
-          Locked
+          <span className="yt-lk" aria-hidden="true">
+            <svg viewBox="0 0 24 26" width="22" height="24">
+              <path className="yt-lk-sh" d="M7 12V8.2a5 5 0 0 1 10 0V12" fill="none" strokeWidth="3" strokeLinecap="round" />
+              <rect className="yt-lk-body" x="3.5" y="11.5" width="17" height="13" rx="3" strokeWidth="2.2" />
+              <path className="yt-lk-hole" d="M12 16.2v3.2" strokeWidth="2.6" strokeLinecap="round" />
+            </svg>
+            <i className="yt-lk-ring" />
+          </span>
+          <span className="yt-lk-t">{mark === "locked" ? "Locked" : "Lock it"}</span>
+          <i className="yt-lk-shine" aria-hidden="true" />
+          <i className="yt-lk-sp a" aria-hidden="true" />
+          <i className="yt-lk-sp b" aria-hidden="true" />
+          <i className="yt-lk-sp c" aria-hidden="true" />
+          <i className="yt-lk-sp d" aria-hidden="true" />
         </button>
         <button
           className={mark === "not" ? "off" : ""}
@@ -466,6 +487,7 @@ export function AchievementsScreen(props: {
   const setDay = (date: string, mark: YartMark | null): void => {
     props.setState((s) => setMark(s, date, mark, props.todayKey));
     buzz();
+    play(mark === "locked" ? "lock" : mark === "not" ? "unlockBad" : "undo");
     if (mark === "locked") burst("CLICK!");
   };
   const useIt = (def: AchievementDef): void => {
@@ -474,6 +496,7 @@ export function AchievementsScreen(props: {
       return next || s;
     });
     setToast("Logged for this week");
+    play("treasure");
     buzz(16);
   };
 

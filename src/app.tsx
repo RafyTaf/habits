@@ -7,6 +7,9 @@ import { CAL_CSS, CalendarScreen } from "./calendar";
 import { YART_CSS, YartBar, AchievementsScreen, loadYart, saveYart, currentStreak, bestStreak } from "./yart";
 import { THEME_CSS } from "./theme";
 import { burst, initFx, FX_CSS } from "./fx";
+import { getSettings, motionReduced } from "./settings";
+import { initSound, play } from "./sound";
+import { SettingsPanel, SETTINGS_CSS } from "./settings-ui";
 import { Cutscene, CUTSCENE_CSS, shouldPlayCutscene } from "./cutscene";
 import type { YartState } from "./yart";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
@@ -297,7 +300,7 @@ function loadLinks(): LinkItem[] {
 
 function buzz(ms = 10): void {
   try {
-    if ("vibrate" in navigator) navigator.vibrate(ms);
+    if (getSettings().haptics && "vibrate" in navigator) navigator.vibrate(ms);
   } catch {
     /* not supported */
   }
@@ -1115,7 +1118,7 @@ function IconPlus({ size = 14 }: { size?: number }) {
 function CountUp({ value }: { value: number }) {
   const [shown, setShown] = useState(value);
   useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = motionReduced();
     if (reduce || shown === value) {
       setShown(value);
       return;
@@ -1404,7 +1407,7 @@ function DayCompleteShow({
   };
 
   useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = motionReduced();
     later(500, () => setRingVal(toAmt));
     if (reduce) {
       later(350, () => {
@@ -1515,6 +1518,17 @@ function App() {
   const [spendNote, setSpendNote] = useState("");
   const [goalName, setGoalName] = useState("");
   const [goalPrice, setGoalPrice] = useState("");
+  // transition sounds for sheets and full screens (sound only, no behavior change)
+  const sfxPrev = useRef<{ sheet: Sheet; scr: string } | null>(null);
+  useEffect(() => {
+    const scr = (wk ? "wk" : "") + (food ? "f" : "") + (cal ? "c" : "") + (ach ? "a" : "");
+    const p = sfxPrev.current;
+    sfxPrev.current = { sheet, scr };
+    if (!p) return;
+    if (scr.length > p.scr.length) play("whoosh");
+    else if (scr.length < p.scr.length) play("whooshBack");
+    else if (sheet && sheet !== p.sheet && sheet !== "confirm") play("sheet");
+  }, [sheet, wk, food, cal, ach]);
   const [viewKey, setViewKey] = useState<string | null>(null);
   const [links, setLinks] = useState<LinkItem[]>(() => loadLinks());
   const [addingLink, setAddingLink] = useState(false);
@@ -1613,7 +1627,11 @@ function App() {
     const next = fn(cloneDay(cur));
     const becameComplete = !isDayComplete(cur) && isDayComplete(next);
     const leftComplete = isDayComplete(cur) && !isDayComplete(next);
-    if (HABIT_ORDER.some((hid) => !isHabitDone(hid, cur) && isHabitDone(hid, next))) burst();
+    if (HABIT_ORDER.some((hid) => !isHabitDone(hid, cur) && isHabitDone(hid, next))) {
+      burst();
+      play("pow");
+    } else if (HABIT_ORDER.some((hid) => isHabitDone(hid, cur) && !isHabitDone(hid, next))) play("undo");
+    else if (JSON.stringify(cur) !== JSON.stringify(next)) play("toggle");
     setDays((prev) => ({ ...prev, [key]: next }));
     if (leftComplete && confirmedRef.current[key]) {
       setConfirmed((c) => {
@@ -1636,6 +1654,7 @@ function App() {
   const foodLogEntry = (key: string, e: FoodEntry): void => {
     setFoodLog((prev) => ({ ...prev, [key]: (prev[key] || []).concat([e]) }));
     if (e.slot !== "snack") foodSlotCheck(key, e.slot, true);
+    play("chime");
     buzz(12);
   };
   const foodRemoveEntry = (key: string, id: string): void => {
@@ -1649,6 +1668,7 @@ function App() {
       return next;
     });
     if (gone && gone.slot !== "snack" && !list.some((x) => x.id !== id && x.slot === gone.slot)) foodSlotCheck(key, gone.slot, false);
+    play("undo");
     buzz();
   };
   const foodAllMeals = (key: string, on: boolean): void => {
@@ -1674,6 +1694,7 @@ function App() {
     if (key === todayKey) {
       setChipHold(pot.available);
       setShowCele(true);
+      play("treasure");
       buzz(24);
     }
   };
@@ -1681,6 +1702,7 @@ function App() {
   const onBagHit = (): void => {
     setChipHold(null);
     setCelebrate(true);
+    play("coin");
     buzz(24);
   };
 
@@ -1705,6 +1727,7 @@ function App() {
     setWkDraft(d);
     setSheet(null);
     setWk("log");
+    play("whoosh");
     buzz(12);
   };
   const resumeWorkout = (): void => {
@@ -1718,6 +1741,7 @@ function App() {
     const wasDone = day.gym;
     patchDay((d) => (d.gym ? d : { ...d, gym: true }));
     if (wasDone || !isDayComplete({ ...day, gym: true })) setToast(wasDone ? "Workout saved" : "Workout saved. Gym checked off");
+    window.setTimeout(() => play("fanfare"), 60);
     buzz(24);
   };
   const discardWorkout = (): void => {
@@ -1728,6 +1752,7 @@ function App() {
   const setHeroTo = (id: HabitId): void => {
     setHero(id);
     setToast(LABELS[id] + " is now emphasized");
+    play("boing");
     buzz(16);
   };
 
@@ -1761,6 +1786,8 @@ function App() {
       const list = (prev[activeKey] || []).map((t) => (t.id === id ? { ...t, done: !t.done } : t));
       return { ...prev, [activeKey]: list };
     });
+    const tk = (tasks[activeKey] || []).find((t) => t.id === id);
+    play(tk && !tk.done ? "thwack" : "undo");
     buzz();
   };
   const addTask = (): void => {
@@ -1831,6 +1858,7 @@ function App() {
     if (!name || !amount) return;
     setGoal({ name, amount });
     setSheet("earn");
+    play("chime");
     buzz(16);
   };
   const clearGoal = (): void => {
@@ -1855,6 +1883,7 @@ function App() {
     setSpendAmount("");
     setSpendNote("");
     setSheet("earn");
+    play("coin");
     buzz(16);
   };
 
@@ -1879,6 +1908,7 @@ function App() {
     setLinkLabel("");
     setLinkUrl("");
     setAddingLink(false);
+    play("chime");
     buzz(16);
   };
   const removeLink = (id: string): void => {
@@ -1963,7 +1993,7 @@ function App() {
 
   return (
     <div className="app" data-intro={intro ? "1" : undefined}>
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS}</style>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS + SETTINGS_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -2438,6 +2468,12 @@ function App() {
               </span>
               <IconChevron />
             </button>
+            <SettingsPanel
+              onReplayIntro={() => {
+                setSheet(null);
+                setIntro({ replay: true });
+              }}
+            />
           </div>
         </div>
       ) : null}
@@ -2732,4 +2768,5 @@ function App() {
 
 const root = document.getElementById("root");
 initFx();
+initSound();
 if (root) createRoot(root).render(<App />);

@@ -1,4 +1,4 @@
-const CACHE = "habits-v17";
+const CACHE = "habits-v18";
 const ASSETS = [
   "./",
   "./index.html",
@@ -15,7 +15,13 @@ const ASSETS = [
   "./fonts/oswald-600.woff2",
   "./fonts/oswald-700.woff2",
   "./fonts/bangers-400.woff2",
-  "./tasks.json"
+  "./tasks.json",
+  "./audio/vo-day.mp3",
+  "./audio/vo-identity.mp3",
+  "./audio/vo-vow.mp3",
+  "./audio/vo-mission.mp3",
+  "./audio/vo-streak.mp3",
+  "./audio/vo-objectives.mp3"
 ];
 
 self.addEventListener("install", (event) => {

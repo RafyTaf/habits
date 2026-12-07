@@ -4,7 +4,9 @@ import { currentStreak, yartKeyOf } from "./yart";
 import type { YartState } from "./yart";
 import { loadCalendar } from "./calendar";
 import { planDayForWeekday } from "./plan";
-import { sfx } from "./fx";
+import { getSettings, motionReduced } from "./settings";
+import { hasGesture, loadAudio, play, playBuffer, startMusic } from "./sound";
+import type { Music } from "./sound";
 
 /* =====================================================================
    Morning cutscene: plays on the first open of each day at/after 6 AM.
@@ -22,7 +24,9 @@ export const VOW = "I don't go back on my word against the plans I make for my g
 const pad = (n: number): string => (n < 10 ? "0" + n : String(n));
 
 export function shouldPlayCutscene(now: Date = new Date()): boolean {
-  if (now.getHours() < 6) return false;
+  const st = getSettings();
+  if (!st.intro) return false;
+  if (now.getHours() < st.introHour) return false;
   try {
     const raw = localStorage.getItem(KEY_CUTSCENE);
     if (!raw) return true;
@@ -113,18 +117,22 @@ export function gymStreak(days: Record<string, any>, now: Date = new Date()): nu
   return n;
 }
 
-function reducedMotion(): boolean {
-  try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}
-
-const T = { b2: 2000, b3: 6700, b4: 9100, b5: 10900, b6: 12500, end: 15300 };
-const TYPE_START = 2450;
-const TYPE_MS = 22;
+/* Timeline (ms). Each screen lingers ~1.3-1.8s after its last word / voice line. */
+const T = { b2: 2900, b3: 12000, b4: 17500, b5: 23200, b6: 28000, end: 33300 };
+const TYPE_START = 3150;
+const TYPE_MS = 40;
 const HILITE = ["sets goals", "makes plans", "follows through", "to the end"];
+
+/* Narration (ElevenLabs, generated once and shipped as static files). Missing files are skipped. */
+const VO_BASE = "./audio/";
+const VO: { id: string; at: number; file: string; when?: "streak" }[] = [
+  { id: "day", at: 350, file: "vo-day.mp3" },
+  { id: "identity", at: TYPE_START, file: "vo-identity.mp3" },
+  { id: "vow", at: T.b3 + 250, file: "vo-vow.mp3" },
+  { id: "mission", at: T.b4 + 250, file: "vo-mission.mp3" },
+  { id: "streak", at: T.b5 + 250, file: "vo-streak.mp3", when: "streak" },
+  { id: "objectives", at: T.b6 + 300, file: "vo-objectives.mp3" },
+];
 
 function Typed({ text, n, cursor }: { text: string; n: number; cursor: boolean }) {
   const shown = text.slice(0, n);
@@ -156,13 +164,15 @@ function Typed({ text, n, cursor }: { text: string; n: number; cursor: boolean }
 
 export function Cutscene(props: { days: Record<string, any>; yart: YartState; replay: boolean; onDone: () => void }) {
   const now = useMemo(() => new Date(), []);
-  const reduced = useMemo(() => reducedMotion(), []);
+  const reduced = useMemo(() => motionReduced(), []);
   const day = useMemo(() => dayNumber(now), [now]);
   const todayKey = yartKeyOf(now);
   const streak = useMemo(() => currentStreak(props.yart.marks, todayKey), [props.yart, todayKey]);
   const gym = useMemo(() => gymStreak(props.days, now), [props.days, now]);
   const objectives = useMemo(() => todaysObjectives(now), [now]);
   const dateLabel = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  // iOS only allows audio after a tap, so with sound on and no tap yet we show a one-tap gate first.
+  const [started, setStarted] = useState(() => !getSettings().sound || hasGesture());
   const [beat, setBeat] = useState(1);
   const [chars, setChars] = useState(0);
   const [canSkip, setCanSkip] = useState(false);
@@ -170,18 +180,38 @@ export function Cutscene(props: { days: Record<string, any>; yart: YartState; re
   const finished = useRef(false);
   const timers = useRef<number[]>([]);
   const holdTimer = useRef(0);
+  const music = useRef<Music | null>(null);
+  const voices = useRef<{ stop: () => void }[]>([]);
+
+  const stopAudio = (): void => {
+    if (music.current) music.current.stop();
+    music.current = null;
+    voices.current.forEach((v) => v.stop());
+    voices.current = [];
+  };
 
   const finish = (): void => {
     if (finished.current) return;
     finished.current = true;
     timers.current.forEach((t) => window.clearTimeout(t));
     timers.current = [];
+    stopAudio();
     setBeat(7);
     window.setTimeout(() => props.onDone(), 520);
   };
 
   useEffect(() => {
     if (!props.replay) markCutscene(now);
+    return () => {
+      timers.current.forEach((t) => window.clearTimeout(t));
+      timers.current = [];
+      stopAudio();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!started) return;
     const at = (ms: number, fn: () => void) => {
       timers.current.push(window.setTimeout(fn, ms));
     };
@@ -189,39 +219,78 @@ export function Cutscene(props: { days: Record<string, any>; yart: YartState; re
       if (reduced) return;
       setShake((s) => s + 1);
     };
-    sfx("whoosh");
-    at(900, () => sfx("impact"));
-    at(T.b2, () => setBeat(2));
+    const st = getSettings();
+    // music + narration
+    const m = startMusic();
+    music.current = m;
+    if (st.sound && st.voice) {
+      VO.forEach((v) => {
+        if (v.when === "streak" && streak <= 0) return;
+        const p = loadAudio(VO_BASE + v.file);
+        at(v.at, () => {
+          void p.then((buf) => {
+            if (finished.current || !buf) return;
+            const h = playBuffer(buf, 1);
+            if (!h) return;
+            voices.current.push(h);
+            if (m) {
+              m.duck(true);
+              window.setTimeout(() => m.duck(false), buf.duration * 1000 + 150);
+            }
+          });
+        });
+      });
+    }
+    // beat 1: DAY N
+    play("whoosh");
+    at(320, () => play("slam"));
+    // beat 2: identity
+    at(T.b2, () => {
+      setBeat(2);
+      play("whooshBack");
+    });
+    // beat 3: vow
+    at(T.b3 - 900, () => play("riser"));
     at(T.b3, () => {
       setBeat(3);
       bump();
-      sfx("impact");
+      play("slam");
+      if (m) m.phase(1);
     });
+    at(T.b3 + 720, () => play("thwack"));
+    // beat 4: mission
     at(T.b4, () => {
       setBeat(4);
-      sfx("whoosh");
+      play("whoosh");
     });
+    at(T.b4 + 500, () => play("riser"));
+    at(T.b4 + 1600, () => play("coin"));
+    // beat 5: streak
     at(T.b5, () => {
       setBeat(5);
       bump();
-      sfx("chime");
+      play("boing");
     });
+    at(T.b5 + 320, () => play("chime"));
+    // beat 6: impact frame + objectives
+    at(T.b6 - 1100, () => play("riser"));
     at(T.b6, () => {
       setBeat(6);
       bump();
-      sfx("impact");
+      play("pow");
+      if (m) m.phase(2);
     });
+    at(T.b6 + 360, () => play("slam"));
+    objectives.forEach((_, i) => at(T.b6 + 650 + i * 260, () => play("thwack")));
+    at(T.end - 700, () => play("fanfare"));
     at(2000, () => setCanSkip(true));
     at(T.end, finish);
-    return () => {
-      timers.current.forEach((t) => window.clearTimeout(t));
-      timers.current = [];
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [started]);
 
   // typewriter for the identity statement
   useEffect(() => {
+    if (!started) return;
     if (reduced) {
       setChars(IDENTITY.length);
       return;
@@ -234,6 +303,7 @@ export function Cutscene(props: { days: Record<string, any>; yart: YartState; re
             window.clearInterval(id);
             return c;
           }
+          if (c % 4 === 0) play("tick");
           return c + 1;
         });
       }, TYPE_MS);
@@ -242,11 +312,36 @@ export function Cutscene(props: { days: Record<string, any>; yart: YartState; re
       window.clearTimeout(start);
       window.clearInterval(id);
     };
-  }, [reduced]);
+  }, [reduced, started]);
 
   const missionDay = Math.min(day, MISSION_DAYS);
   const pct = Math.max(2.5, (missionDay / MISSION_DAYS) * 100);
   const dayCls = String(day).length >= 3 ? " long" : "";
+
+  if (!started) {
+    return (
+      <div className="cs-root cs-gate" role="dialog" aria-label="Morning intro">
+        <div className="cs-shaker">
+          <div className="cs-bg" />
+          <div className="cs-web" />
+          <div className="cs-dots" />
+          <button className="cs-begin" onClick={() => setStarted(true)}>
+            <span className="cs-begin-k">Day {day}</span>
+            <span className="cs-begin-play" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="34" height="34">
+                <path d="M8 5.5v13l11-6.5z" fill="currentColor" />
+              </svg>
+            </span>
+            <span className="cs-begin-t">Tap to begin</span>
+            <span className="cs-begin-s">Sound on</span>
+          </button>
+          <button className="cs-gate-skip" onClick={finish}>
+            Skip intro
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -454,6 +549,19 @@ export const CUTSCENE_CSS = `
 @keyframes cs-prog { to { transform: scaleX(1); } }
 .cs-skip { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); margin: 0; text-align: center; font-family: var(--font-display, "Oswald"); font-weight: 600; font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: rgba(255,255,255,.7); opacity: 0; transition: opacity 400ms; }
 .cs-skip.on { opacity: 1; }
+
+/* one-tap gate (needed so iPhone allows the intro's sound) */
+.cs-gate .cs-shaker { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.cs-begin { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; background: none; border: 0; color: #fff; padding: 30px; }
+.cs-begin-k { font-family: var(--font-impact, "Bangers"); font-size: 64px; letter-spacing: .06em; line-height: 1; text-shadow: 4px 5px 0 #0a0103, 8px 9px 0 #B3061B; -webkit-text-stroke: 2px #0a0103; paint-order: stroke fill; animation: cs-fade-up 600ms ease-out both; }
+.cs-begin-play { display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; border-radius: 50%; color: #0a0103; padding-left: 6px;
+  background: radial-gradient(circle at 35% 30%, #FFF3B0, #FFC83D 55%, #E08A00); border: 4px solid #0a0103; box-shadow: 5px 6px 0 #0a0103, 0 0 0 0 rgba(255,200,61,.6); animation: cs-begin-pulse 1.4s ease-out infinite; }
+@keyframes cs-begin-pulse { 0% { box-shadow: 5px 6px 0 #0a0103, 0 0 0 0 rgba(255,200,61,.65); } 100% { box-shadow: 5px 6px 0 #0a0103, 0 0 0 26px rgba(255,200,61,0); } }
+.cs-begin:active .cs-begin-play { transform: scale(.93); }
+.cs-begin-t { font-family: var(--font-impact, "Bangers"); font-size: 30px; letter-spacing: .16em; text-transform: uppercase; color: #FFE27A; text-shadow: 3px 3px 0 #0a0103; }
+.cs-begin-s { margin-top: -10px; font-family: var(--font-display, "Oswald"); font-weight: 600; font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: rgba(255,255,255,.65); }
+.cs-gate-skip { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); transform: translateX(-50%); background: none; border: 0; color: rgba(255,255,255,.6); font-family: var(--font-display, "Oswald"); font-weight: 600; font-size: 12px; letter-spacing: .3em; text-transform: uppercase; padding: 10px 16px; }
+html.rm .cs-lines, html.rm .cs-bg, html.rm .cs-shaker.shake { animation: none !important; }
 
 /* hold the Today screen back until the cutscene releases it */
 .app[data-intro] .header, .app[data-intro] .yt-bar, .app[data-intro] .hero, .app[data-intro] .tile { animation: none; opacity: 0; }

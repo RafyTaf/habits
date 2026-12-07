@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { motionReduced } from "./settings";
 import type { Dispatch, SetStateAction } from "react";
 
 /* =====================================================================
@@ -182,7 +183,7 @@ function useCount(value: number): number {
   const [shown, setShown] = useState(0);
   const from = useRef(0);
   useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = motionReduced();
     if (reduce) {
       setShown(value);
       from.current = value;
