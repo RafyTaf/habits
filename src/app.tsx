@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { WORKOUT_CSS, GymMenuSheet, DayPickerSheet, WorkoutScreen, loadSessions, saveSessions, loadDraft, saveDraft, buildDraft } from "./workout";
 import type { Session, Draft } from "./workout";
+import { FOOD_CSS, FoodScreen, loadFood, saveFood, loadPresets, savePresets, loadTargets, saveTargets } from "./food";
+import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
 /* =====================================================================
    Bare-minimums Habits app (v2).
@@ -49,7 +51,7 @@ const COLORS: Record<HabitId, { accent: string; soft: string; deep: string }> = 
 
 const LABELS: Record<HabitId, string> = {
   gym: "Gym",
-  cook: "Cook",
+  cook: "Food",
   hygiene: "Hygiene",
   steps: "Steps",
   pray: "Pray",
@@ -1454,6 +1456,10 @@ function App() {
   const [sessions, setSessions] = useState<Session[]>(() => loadSessions());
   const [wkDraft, setWkDraft] = useState<Draft | null>(() => loadDraft());
   const [wk, setWk] = useState<"log" | "history" | null>(null);
+  const [food, setFood] = useState(false);
+  const [foodLog, setFoodLog] = useState<FoodLog>(() => loadFood());
+  const [presets, setPresets] = useState<Preset[]>(() => loadPresets());
+  const [targets, setTargets] = useState<Targets>(() => loadTargets());
   const [chipHold, setChipHold] = useState<number | null>(null);
   const [spendAmount, setSpendAmount] = useState("");
   const [spendNote, setSpendNote] = useState("");
@@ -1486,6 +1492,9 @@ function App() {
   useEffect(() => writeJson(KEY_CONFIRMED, confirmed), [confirmed]);
   useEffect(() => saveSessions(sessions), [sessions]);
   useEffect(() => saveDraft(wkDraft), [wkDraft]);
+  useEffect(() => saveFood(foodLog), [foodLog]);
+  useEffect(() => savePresets(presets), [presets]);
+  useEffect(() => saveTargets(targets), [targets]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setToday(new Date()), msUntilMidnight(new Date()) + 250);
@@ -1547,8 +1556,8 @@ function App() {
     };
   }, [todayKey]);
 
-  const patchDay = (fn: (d: DayLog) => DayLog): void => {
-    const key = activeKey;
+  const patchDay = (fn: (d: DayLog) => DayLog): void => patchDayKey(activeKey, fn);
+  const patchDayKey = (key: string, fn: (d: DayLog) => DayLog): void => {
     const cur = days[key] || emptyDay();
     const next = fn(cloneDay(cur));
     const becameComplete = !isDayComplete(cur) && isDayComplete(next);
@@ -1566,6 +1575,33 @@ function App() {
       pendingRevert.current = { key, before: cloneDay(cur) };
       setSheet("confirm");
     }
+  };
+
+  const foodSlotCheck = (key: string, slot: "breakfast" | "lunch" | "dinner", on: boolean): void => {
+    if ((days[key] || emptyDay()).cook[slot] === on) return;
+    patchDayKey(key, (d) => ({ ...d, cook: { ...d.cook, [slot]: on } }));
+  };
+  const foodLogEntry = (key: string, e: FoodEntry): void => {
+    setFoodLog((prev) => ({ ...prev, [key]: (prev[key] || []).concat([e]) }));
+    if (e.slot !== "snack") foodSlotCheck(key, e.slot, true);
+    buzz(12);
+  };
+  const foodRemoveEntry = (key: string, id: string): void => {
+    const list = foodLog[key] || [];
+    const gone = list.find((x) => x.id === id);
+    setFoodLog((prev) => {
+      const rest = (prev[key] || []).filter((x) => x.id !== id);
+      const next = { ...prev };
+      if (rest.length) next[key] = rest;
+      else delete next[key];
+      return next;
+    });
+    if (gone && gone.slot !== "snack" && !list.some((x) => x.id !== id && x.slot === gone.slot)) foodSlotCheck(key, gone.slot, false);
+    buzz();
+  };
+  const foodAllMeals = (key: string, on: boolean): void => {
+    patchDayKey(key, (d) => ({ ...d, cook: { breakfast: on, lunch: on, dinner: on } }));
+    buzz();
   };
 
   const confirmNo = (): void => {
@@ -1648,7 +1684,7 @@ function App() {
       held.current = false;
       return;
     }
-    if (id === "cook") setSheet("cook");
+    if (id === "cook") setFood(true);
     else if (id === "hygiene") setSheet("hygiene");
     else if (id === "gym") setSheet("gym");
     else toggleSimple(id);
@@ -1874,7 +1910,7 @@ function App() {
 
   return (
     <div className="app">
-      <style>{CSS + WORKOUT_CSS}</style>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -2053,35 +2089,22 @@ function App() {
         />
       ) : null}
 
-      {sheet === "cook" ? (
-        <div className="sheet" role="dialog" aria-label="Cook">
-          <div className="handle" />
-          <div className="sheet-head">
-            <h2 className="sheet-title">Cook</h2>
-            <button className="sheet-close" onClick={() => setSheet(null)}>
-              Done
-            </button>
-          </div>
-          <div className="rows">
-            {COOK_ITEMS.map((item) => {
-              const on = day.cook[item.key];
-              return (
-                <button
-                  key={item.key}
-                  className={"row" + (on ? " done" : "")}
-                  onClick={() => {
-                    patchDay((d) => ({ ...d, cook: { ...d.cook, [item.key]: !d.cook[item.key] } }));
-                    buzz();
-                  }}
-                  aria-pressed={on}
-                >
-                  <CheckBadge on={on} color={COLORS.cook.accent} />
-                  <span className="row-label">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+      {food ? (
+        <FoodScreen
+          date={activeKey}
+          todayKey={todayKey}
+          days={days}
+          log={foodLog}
+          presets={presets}
+          setPresets={setPresets}
+          targets={targets}
+          setTargets={setTargets}
+          onLog={foodLogEntry}
+          onRemove={foodRemoveEntry}
+          onToggleSlot={foodSlotCheck}
+          onAllMeals={foodAllMeals}
+          onClose={() => setFood(false)}
+        />
       ) : null}
 
       {sheet === "hygiene" || sheet === "brush" ? (
