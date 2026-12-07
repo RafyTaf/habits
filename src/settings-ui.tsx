@@ -53,7 +53,7 @@ export function SettingsPanel(props: { onReplayIntro: () => void }) {
       </div>
       <Switch
         on={s.silentMode}
-        disabled={!s.sound}
+        disabled={!s.sound && !s.bgMusic}
         label="Play on silent"
         note="Sounds still play with the ringer switch off"
         onChange={(v) => setSettings({ silentMode: v })}
@@ -65,6 +65,27 @@ export function SettingsPanel(props: { onReplayIntro: () => void }) {
         </span>
         <span className="st-pill">Play</span>
       </button>
+      <Switch
+        on={s.bgMusic}
+        label="Background music"
+        note="Chill music while the app is open"
+        onChange={(v) => setSettings({ bgMusic: v })}
+      />
+      <div className={"row st-row st-vol" + (s.bgMusic ? "" : " st-off")}>
+        <span className="row-label">
+          Background volume <span className="st-pct">{Math.round(s.bgVolume * 100)}%</span>
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={Math.round(s.bgVolume * 100)}
+          disabled={!s.bgMusic}
+          aria-label="Background volume"
+          onChange={(e) => setSettings({ bgVolume: Number(e.target.value) / 100 })}
+        />
+      </div>
 
       <p className="st-sec">Feel</p>
       <Switch on={s.haptics} label="Haptics" note="Small vibrations on taps (where supported)" onChange={(v) => setSettings({ haptics: v })} />

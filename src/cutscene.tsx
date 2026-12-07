@@ -5,7 +5,7 @@ import type { YartState } from "./yart";
 import { loadCalendar } from "./calendar";
 import { planDayForWeekday } from "./plan";
 import { getSettings, motionReduced } from "./settings";
-import { hasGesture, loadAudio, play, playBuffer, startMusic } from "./sound";
+import { hasGesture, holdIdle, loadAudio, play, playBuffer, startMusic } from "./sound";
 import type { Music } from "./sound";
 
 /* =====================================================================
@@ -202,10 +202,12 @@ export function Cutscene(props: { days: Record<string, any>; yart: YartState; re
 
   useEffect(() => {
     if (!props.replay) markCutscene(now);
+    holdIdle(true);
     return () => {
       timers.current.forEach((t) => window.clearTimeout(t));
       timers.current = [];
       stopAudio();
+      holdIdle(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

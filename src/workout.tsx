@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { PLAN, planDayById, planDayForWeekday, exerciseCount } from "./plan";
+import { play } from "./sound";
 import type { PlanDay } from "./plan";
 
 /* =====================================================================
@@ -508,7 +509,11 @@ function Logger(props: {
     setDraft((d) => (d ? { ...d, exercises: d.exercises.map((e, i) => (i === idx ? fn(e) : e)) } : d));
   };
   const setRow = (idx: number, ri: number, patch: Partial<DraftRow>): void => {
+    const before = draft.exercises[idx] && draft.exercises[idx].rows[ri];
+    const was = before ? rowNums(before).r > 0 : false;
     upd(idx, (e) => ({ ...e, rows: e.rows.map((r, i) => (i === ri ? { ...r, ...patch } : r)) }));
+    const after = rowNums({ ...(before || { w: "", r: "" }), ...patch }).r > 0;
+    if (!was && after) play("set");
   };
   const addSet = (idx: number): void => {
     upd(idx, (e) => {

@@ -45,12 +45,13 @@ function applySession(): void {
   const s = getSettings();
   const nav: any = navigator as any;
   try {
-    if (nav.audioSession) nav.audioSession.type = s.sound && s.silentMode ? "playback" : "ambient";
+    const wantPlay = (s.sound || s.bgMusic) && s.silentMode;
+    if (nav.audioSession) nav.audioSession.type = wantPlay ? "playback" : "ambient";
   } catch {
     /* ignore */
   }
   // Fallback for iOS without navigator.audioSession: a silent media element.
-  if (!nav.audioSession && s.sound && s.silentMode) {
+  if (!nav.audioSession && (s.sound || s.bgMusic) && s.silentMode) {
     try {
       if (!silentEl) {
         silentEl = document.createElement("audio");
@@ -71,7 +72,7 @@ function applySession(): void {
 
 function ensure(): AudioContext | null {
   const s = getSettings();
-  if (!s.sound || !gestured) return null;
+  if ((!s.sound && !s.bgMusic) || !gestured) return null;
   try {
     if (!ctx) {
       const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
@@ -81,7 +82,7 @@ function ensure(): AudioContext | null {
       comp.threshold.value = -14;
       comp.ratio.value = 4;
       master = ctx.createGain();
-      master.gain.value = s.volume;
+      master.gain.value = s.sound ? s.volume : 0;
       master.connect(comp).connect(ctx.destination);
     }
     if (ctx.state === "suspended") void ctx.resume();
@@ -97,16 +98,36 @@ export function initSound(): void {
     gestured = true;
     applySession();
     ensure();
+    syncIdle();
   };
   ["pointerdown", "touchend", "keydown"].forEach((ev) => window.addEventListener(ev, unlock, { capture: true, passive: true }));
-  document.addEventListener("visibilitychange", () => {
+  const onVis = () => {
     if (document.visibilityState === "hidden") {
       if (silentEl) silentEl.pause();
-    } else if (gestured) applySession();
+    } else if (gestured) {
+      applySession();
+      ensure();
+    }
+    syncIdle();
+  };
+  document.addEventListener("visibilitychange", onVis);
+  window.addEventListener("pagehide", () => {
+    pageHidden = true;
+    if (silentEl) silentEl.pause();
+    syncIdle();
+  });
+  window.addEventListener("pageshow", () => {
+    pageHidden = false;
+    if (gestured) {
+      applySession();
+      ensure();
+    }
+    syncIdle();
   });
   onSettings((s) => {
-    if (master && ctx) master.gain.setTargetAtTime(s.volume, ctx.currentTime, 0.02);
+    if (master && ctx) master.gain.setTargetAtTime(s.sound ? s.volume : 0, ctx.currentTime, 0.02);
     applySession();
+    syncIdle();
   });
   // quiet tap on every button unless a specific sound fired in the same gesture
   window.addEventListener(
@@ -226,10 +247,12 @@ export type Sfx =
   | "tick"
   | "thwack"
   | "treasure"
-  | "riser";
+  | "riser"
+  | "set";
 
 /* ---------- the sound palette ---------- */
 export function play(name: Sfx): void {
+  if (!getSettings().sound) return;
   const c = ensure();
   if (!c || !master) return;
   if (name !== "tap") suppressUntil = performance.now() + 250;
@@ -399,6 +422,14 @@ export function play(name: Sfx): void {
     case "riser": {
       const d = out(0.35);
       burstNoise(t, 1.1, 0.5, "bandpass", 300, d, 2, 6000);
+      break;
+    }
+    case "set": {
+      // light iron-plate clank when a gym set is logged
+      const d = out(0.42);
+      burstNoise(t, 0.06, 0.7, "bandpass", 1400, d, 2.8);
+      [659.25, 987.77].forEach((f, i) => tone("sine", f, f * 0.99, t, 0.28 - i * 0.06, 0.16, d));
+      tone("sine", 180, 70, t, 0.12, 0.4, d);
       break;
     }
   }
@@ -573,6 +604,275 @@ export function startMusic(): Music | null {
       window.setTimeout(() => bus.disconnect(), 1100);
     },
   };
+}
+
+/* ---------- chill idle music (lo-fi / anime-adventure bed) ----------
+   Original procedural loop. Quiet by default, own volume bus (not SFX master),
+   same compressor / playback session so it works with the ringer off. */
+const IDLE_CHORDS: number[][] = [
+  // 16 bars, 2 bars each: Gmaj7, Em7, Cmaj7, D9, Gmaj7, Bm7, Cmaj7, D6
+  [196.0, 246.94, 293.66, 369.99],
+  [164.81, 196.0, 246.94, 293.66],
+  [130.81, 164.81, 196.0, 261.63],
+  [146.83, 185.0, 220.0, 293.66],
+  [196.0, 246.94, 293.66, 392.0],
+  [123.47, 146.83, 185.0, 246.94],
+  [130.81, 164.81, 196.0, 246.94],
+  [146.83, 185.0, 220.0, 329.63],
+];
+// sparse pentatonic-ish figures over G (scale degrees as Hz), two 8-bar phrases
+const IDLE_LEAD: (number | 0)[] = [
+  392, 0, 0, 440, 0, 0, 493.88, 0, 0, 0, 392, 0, 587.33, 0, 0, 0,
+  493.88, 0, 0, 0, 440, 0, 392, 0, 0, 329.63, 0, 0, 392, 0, 0, 0,
+  523.25, 0, 0, 493.88, 0, 0, 392, 0, 0, 0, 440, 0, 392, 0, 0, 0,
+  329.63, 0, 0, 392, 0, 440, 0, 0, 493.88, 0, 0, 0, 392, 0, 0, 0,
+  392, 0, 0, 0, 587.33, 0, 0, 493.88, 0, 0, 440, 0, 392, 0, 0, 0,
+  493.88, 0, 0, 369.99, 0, 0, 329.63, 0, 0, 0, 392, 0, 440, 0, 0, 0,
+  523.25, 0, 0, 0, 493.88, 0, 440, 0, 0, 392, 0, 0, 329.63, 0, 0, 0,
+  293.66, 0, 0, 329.63, 0, 392, 0, 0, 440, 0, 0, 0, 392, 0, 0, 0,
+];
+
+let idleBus: GainNode | null = null;
+let idleTimer = 0;
+let idleNext = 0;
+let idleI = 0;
+let idleOn = false;
+let idleHeld = false;
+let pageHidden = false;
+let crackle: AudioBufferSourceNode | null = null;
+let crackleGain: GainNode | null = null;
+
+function idleLevel(vol: number): number {
+  // already-quiet bed; slider 0..1. Default 0.45 sits under SFX.
+  return 0.48 * Math.max(0, Math.min(1, vol));
+}
+
+export function holdIdle(on: boolean): void {
+  idleHeld = on;
+  syncIdle();
+}
+
+function desiredIdle(): boolean {
+  const s = getSettings();
+  if (!s.bgMusic || !gestured || idleHeld || pageHidden) return false;
+  try {
+    if (document.visibilityState === "hidden") return false;
+  } catch {
+    /* ignore */
+  }
+  return true;
+}
+
+function fadeIdle(target: number, sec: number): void {
+  if (!idleBus || !ctx) return;
+  const t = ctx.currentTime;
+  const now = Math.max(0.0001, idleBus.gain.value);
+  idleBus.gain.cancelScheduledValues(t);
+  idleBus.gain.setValueAtTime(now, t);
+  idleBus.gain.exponentialRampToValueAtTime(Math.max(0.0001, target), t + Math.max(0.05, sec));
+}
+
+function startIdle(): void {
+  const s = getSettings();
+  const c = ensure();
+  if (!c || !comp) return;
+  if (idleOn) {
+    fadeIdle(idleLevel(s.bgVolume), 0.35);
+    return;
+  }
+  const bus = c.createGain();
+  bus.gain.value = 0.0001;
+  bus.connect(comp);
+  idleBus = bus;
+  idleOn = true;
+  idleI = 0;
+  idleNext = c.currentTime + 0.08;
+  // soft vinyl bed
+  try {
+    const n = c.createBufferSource();
+    n.buffer = noiseBuf(4);
+    n.loop = true;
+    const bp = c.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1800;
+    bp.Q.value = 0.7;
+    const g = c.createGain();
+    g.gain.value = 0.035;
+    n.connect(bp).connect(g).connect(bus);
+    n.start();
+    crackle = n;
+    crackleGain = g;
+  } catch {
+    /* ignore */
+  }
+  fadeIdle(idleLevel(s.bgVolume), 1.4);
+  const bpm = 80;
+  const step = 60 / bpm / 2; // 8th note
+  const sched = () => {
+    if (!idleOn || !ctx) return;
+    const c2 = ctx;
+    while (idleNext < c2.currentTime + 0.4) {
+      const t = idleNext;
+      const eighth = idleI;
+      const bar = Math.floor(eighth / 8) % 16;
+      const st = eighth % 8; // 8 eighths per bar
+      const chord = IDLE_CHORDS[Math.floor(bar / 2) % IDLE_CHORDS.length];
+      const root = chord[0];
+
+      // warm pad on each bar
+      if (st === 0) {
+        const len = step * 8;
+        chord.forEach((f, vi) => {
+          [1, 1.004].forEach((det) => {
+            const o = c2.createOscillator();
+            o.type = vi % 2 === 0 ? "sine" : "triangle";
+            o.frequency.value = f * det;
+            const lp = c2.createBiquadFilter();
+            lp.type = "lowpass";
+            lp.frequency.value = 1100;
+            const g = c2.createGain();
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.exponentialRampToValueAtTime(0.045, t + 0.45);
+            g.gain.setValueAtTime(0.04, t + len - 0.35);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.25);
+            o.connect(lp).connect(g).connect(bus);
+            o.start(t);
+            o.stop(t + len + 0.3);
+          });
+        });
+        // soft rhodes stab
+        chord.forEach((f, vi) => {
+          const o = c2.createOscillator();
+          o.type = "triangle";
+          o.frequency.value = f * (vi >= 2 ? 2 : 1);
+          const lp = c2.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.setValueAtTime(1800, t);
+          lp.frequency.exponentialRampToValueAtTime(700, t + 0.6);
+          const g = c2.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.06, t + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+          o.connect(lp).connect(g).connect(bus);
+          o.start(t);
+          o.stop(t + 0.9);
+        });
+      }
+
+      // bass on 1 and 3
+      if (st === 0 || st === 4) {
+        const o = c2.createOscillator();
+        o.type = "sine";
+        o.frequency.setValueAtTime(root / 2, t);
+        const g = c2.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.22, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + step * 3.4);
+        o.connect(g).connect(bus);
+        o.start(t);
+        o.stop(t + step * 4);
+      }
+
+      // muted kick on 1, very soft
+      if (st === 0) {
+        const o = c2.createOscillator();
+        o.type = "sine";
+        o.frequency.setValueAtTime(90, t);
+        o.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+        const g = c2.createGain();
+        g.gain.setValueAtTime(0.22, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        o.connect(g).connect(bus);
+        o.start(t);
+        o.stop(t + 0.25);
+      }
+
+      // brushed hats on offbeat 8ths (2, 4, 6, 8) — lo-fi swing
+      if (st % 2 === 1) {
+        const n = noise(0.07);
+        const hp = c2.createBiquadFilter();
+        hp.type = "highpass";
+        hp.frequency.value = 7000;
+        const g = c2.createGain();
+        const pk = st === 3 || st === 7 ? 0.04 : 0.022;
+        g.gain.setValueAtTime(pk, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        n.connect(hp).connect(g).connect(bus);
+        n.start(t);
+        n.stop(t + 0.07);
+      }
+
+      // gentle lead, one 8th per slot when the figure has a note
+      const lead = IDLE_LEAD[eighth % IDLE_LEAD.length];
+      if (lead) {
+        const o = c2.createOscillator();
+        o.type = "sine";
+        o.frequency.value = lead;
+        const o2 = c2.createOscillator();
+        o2.type = "triangle";
+        o2.frequency.value = lead * 2;
+        const lp = c2.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 2200;
+        const g = c2.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.055, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + step * 1.8);
+        const g2 = c2.createGain();
+        g2.gain.value = 0.25;
+        o.connect(lp);
+        o2.connect(g2).connect(lp);
+        lp.connect(g).connect(bus);
+        o.start(t);
+        o2.start(t);
+        o.stop(t + step * 2);
+        o2.stop(t + step * 2);
+      }
+
+      idleNext += step;
+      idleI++;
+    }
+  };
+  sched();
+  idleTimer = window.setInterval(sched, 100);
+}
+
+function stopIdle(quick = false): void {
+  if (!idleOn) return;
+  const c = ctx;
+  fadeIdle(0.0001, quick ? 0.15 : 0.55);
+  idleOn = false;
+  if (idleTimer) {
+    window.clearInterval(idleTimer);
+    idleTimer = 0;
+  }
+  const bus = idleBus;
+  const cr = crackle;
+  window.setTimeout(
+    () => {
+      try {
+        if (cr) cr.stop();
+      } catch {
+        /* ignore */
+      }
+      crackle = null;
+      crackleGain = null;
+      if (bus) {
+        try {
+          bus.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (idleBus === bus) idleBus = null;
+    },
+    quick ? 220 : 700
+  );
+}
+
+function syncIdle(): void {
+  if (desiredIdle()) startIdle();
+  else stopIdle();
 }
 
 /* Route an HTMLAudioElement (narration / music file) through the master bus so

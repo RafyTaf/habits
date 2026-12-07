@@ -10,6 +10,8 @@ export type Settings = {
   silentMode: boolean; // play even when the iPhone ringer switch is on silent
   music: boolean; // intro music
   voice: boolean; // intro narration (when audio files exist)
+  bgMusic: boolean; // chill idle music while the app is open
+  bgVolume: number; // 0..1, independent of SFX volume
   haptics: boolean;
   bursts: boolean; // comic POW bursts
   reduceMotion: boolean;
@@ -24,6 +26,8 @@ export const DEFAULT_SETTINGS: Settings = {
   silentMode: true,
   music: true,
   voice: true,
+  bgMusic: true,
+  bgVolume: 0.45,
   haptics: true,
   bursts: true,
   reduceMotion: false,
@@ -38,6 +42,7 @@ function read(): Settings {
     const p = JSON.parse(raw) || {};
     const b = (k: keyof Settings) => (typeof p[k] === "boolean" ? p[k] : (DEFAULT_SETTINGS as any)[k]);
     const vol = typeof p.volume === "number" && isFinite(p.volume) ? Math.min(1, Math.max(0, p.volume)) : DEFAULT_SETTINGS.volume;
+    const bgv = typeof p.bgVolume === "number" && isFinite(p.bgVolume) ? Math.min(1, Math.max(0, p.bgVolume)) : DEFAULT_SETTINGS.bgVolume;
     const hr = typeof p.introHour === "number" && p.introHour >= 0 && p.introHour <= 23 ? Math.round(p.introHour) : DEFAULT_SETTINGS.introHour;
     return {
       v: 1,
@@ -46,6 +51,8 @@ function read(): Settings {
       silentMode: b("silentMode"),
       music: b("music"),
       voice: b("voice"),
+      bgMusic: b("bgMusic"),
+      bgVolume: bgv,
       haptics: b("haptics"),
       bursts: b("bursts"),
       reduceMotion: b("reduceMotion"),
