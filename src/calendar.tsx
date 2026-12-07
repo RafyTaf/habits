@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { planDayForWeekday } from "./plan";
+import { ApartmentView, hasWebGL, zoneOf, APT_CSS } from "./apartment";
+import type { Zone } from "./apartment";
 
 /* =====================================================================
    Daily calendar (Extras). Two editable templates, weekday and weekend,
@@ -7,6 +9,23 @@ import { planDayForWeekday } from "./plan";
    ===================================================================== */
 
 export const KEY_CAL = "habits-v2-calendar";
+export const KEY_CAL_VIEW = "habits-v2-cal-view";
+export function loadCalView(): "apt" | "list" {
+  try {
+    const v = localStorage.getItem(KEY_CAL_VIEW);
+    if (v === "list" || v === "apt") return v;
+  } catch {
+    /* ignore */
+  }
+  return "apt";
+}
+export function saveCalView(v: "apt" | "list"): void {
+  try {
+    localStorage.setItem(KEY_CAL_VIEW, v);
+  } catch {
+    /* ignore */
+  }
+}
 
 export type CalKind = "weekday" | "weekend";
 export type CalPeriod = "morning" | "evening" | "night";
@@ -339,24 +358,57 @@ function EditSheet(props: {
   );
 }
 
+function isCartBlock(b: CalBlock): boolean {
+  return /cart unlock/i.test(b.label);
+}
+function cartCountdown(b: CalBlock, now: Date): string | undefined {
+  if (!isCartBlock(b) || !b.time) return undefined;
+  const [h, m] = b.time.split(":").map(Number);
+  const t = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
+  const diff = t.getTime() - now.getTime();
+  if (diff <= 0) return "Unlocked";
+  const s = Math.floor(diff / 1000);
+  const pad2 = (n: number) => (n < 10 ? "0" + n : String(n));
+  return "Unlocks in " + pad2(Math.floor(s / 3600)) + ":" + pad2(Math.floor((s % 3600) / 60)) + ":" + pad2(s % 60);
+}
+
 export function CalendarScreen(props: {
   todayKey: string;
   days: Record<string, DayLike | undefined>;
   onOpenGym: () => void;
   onOpenFood: () => void;
   onClose: () => void;
+  yartStreak?: number;
+  yartBest?: number;
+  onOpenYart?: () => void;
 }) {
   const now = useNow();
+  const [tick, setTick] = useState(0);
   const todayIsWeekend = isWeekendDate(now);
   const [kind, setKind] = useState<CalKind>(todayIsWeekend ? "weekend" : "weekday");
   const [templates, setTemplates] = useState<CalTemplates>(() => loadCalendar());
   const [edit, setEdit] = useState<EditState | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [toast, setToast] = useState("");
+  const webgl = useMemo(() => hasWebGL(), []);
+  const [view, setViewState] = useState<"apt" | "list">(() => (webgl ? loadCalView() : "list"));
+  const [pick, setPick] = useState<{ zone: Zone; list: CalBlock[] } | null>(null);
+  const setView = (v: "apt" | "list"): void => {
+    const next = v === "apt" && !webgl ? "list" : v;
+    if (v === "apt" && !webgl) setToast("3D isn’t available on this device");
+    setViewState(next);
+    saveCalView(next);
+  };
+  const aptOn = view === "apt" && webgl;
 
   useEffect(() => {
     saveCalendar(templates);
   }, [templates]);
+  useEffect(() => {
+    if (!aptOn) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [aptOn]);
   useEffect(() => {
     if (!toast) return;
     const id = window.setTimeout(() => setToast(""), 1600);
@@ -424,6 +476,76 @@ export function CalendarScreen(props: {
     return "";
   };
 
+  const aptLabels = useMemo(() => {
+    const zones: Zone[] = ["desk", "kitchen", "gym", "living", "bed"];
+    return zones
+      .map((zone) => {
+        const list = blocks.filter((b) => zoneOf(b) === zone);
+        if (!list.length) return null;
+        const cur = list.find((b) => b.id === currentId);
+        const past = list.filter((b) => effectiveMin(b) <= nowMin);
+        const featured = cur || (isTodayKind && past.length ? past[past.length - 1] : list.find((b) => b.time) || list[0]);
+        const d = displayOf(featured);
+        const done = list.some((b) => habitDone(day, b.habit)) || (cur ? habitDone(day, cur.habit) : habitDone(day, featured.habit));
+        const title = d.title.replace(/^Breakfast:\s*/i, "").replace(/^Lunch:\s*/i, "").replace(/^Dinner:\s*/i, "").replace(/^Gym · /i, "");
+        const shortTitle =
+          featured.habit === "gym" && d.title.startsWith("Gym")
+            ? d.title
+            : featured.habit === "breakfast"
+            ? "Breakfast"
+            : featured.habit === "lunch"
+            ? "Lunch"
+            : featured.habit === "dinner"
+            ? "Dinner"
+            : /clock in$/i.test(featured.label)
+            ? "Clock in"
+            : /clock-in prompt/i.test(featured.label)
+            ? "Clock-in"
+            : /clock out/i.test(featured.label)
+            ? "Clock out"
+            : /cart unlock/i.test(featured.label)
+            ? "Cart unlock"
+            : /lock the cart box before bed/i.test(featured.label)
+            ? "Lock box"
+            : /sober morning/i.test(featured.label)
+            ? "Sober morning"
+            : /unlock time/i.test(featured.label)
+            ? "Set unlock"
+            : /stay active/i.test(featured.label)
+            ? "Stay active"
+            : featured.label.length > 22
+            ? d.title.split(":")[0]
+            : featured.label;
+        return {
+          zone,
+          title: shortTitle,
+          time: featured.time ? fmtTime(featured.time, featured.approx) : "",
+          sub: isTodayKind ? cartCountdown(featured, new Date()) : undefined,
+          current: !!cur,
+          done: !!done && !cur,
+          dim: isTodayKind && !cur && effectiveMin(featured) > nowMin,
+        };
+      })
+      .filter(Boolean) as {
+      zone: Zone;
+      title: string;
+      time: string;
+      sub?: string;
+      current: boolean;
+      done: boolean;
+      dim: boolean;
+    }[];
+  }, [blocks, currentId, day, isTodayKind, nowMin, tick, plan, kind]);
+
+  const currentZone: Zone | null = currentId ? zoneOf(blocks.find((b) => b.id === currentId) || blocks[0]) : null;
+
+  const onZone = (zone: Zone): void => {
+    const list = blocks.filter((b) => zoneOf(b) === zone);
+    if (list.length === 1) setEdit({ block: list[0] });
+    else if (list.length > 1) setPick({ zone, list });
+    else setToast("Nothing scheduled in this room");
+  };
+
   const ariaOf = (b: CalBlock, done: boolean, current: boolean): string => {
     const d = displayOf(b);
     const t = timeCol(b);
@@ -453,6 +575,11 @@ export function CalendarScreen(props: {
           <p>{fmtDate(now)}</p>
         </div>
         <div className="cal-top-r">
+          {props.yartStreak !== undefined && props.onOpenYart ? (
+            <button className="apt-yart" onClick={props.onOpenYart} aria-label={"Lock the Yart, " + props.yartStreak + " day streak" + (props.yartBest ? ", best " + props.yartBest : "")}>
+              Lock the Yart <b>{props.yartStreak}</b>
+            </button>
+          ) : null}
           <button className="cal-icon" aria-label="Add block" onClick={() => setEdit({ block: null })}>
             <IcoPlus />
           </button>
@@ -468,7 +595,20 @@ export function CalendarScreen(props: {
         </button>
       </div>
 
-      <div className="cal-scroll">
+      <div className="cal-viewseg" role="tablist" aria-label="Calendar view">
+        <button role="tab" aria-selected={aptOn} className={aptOn ? "on" : ""} onClick={() => setView("apt")}>
+          Apartment
+        </button>
+        <button role="tab" aria-selected={!aptOn} className={!aptOn ? "on" : ""} onClick={() => setView("list")}>
+          List
+        </button>
+      </div>
+
+      {aptOn ? (
+        <ApartmentView labels={aptLabels} currentZone={currentZone} onZone={onZone} />
+      ) : null}
+
+      <div className="cal-scroll" hidden={aptOn}>
         {!isTodayKind ? <p className="cal-hint">{kind === "weekday" ? "Weekday template" : "Weekend template"}</p> : null}
 
         {blocks.length === 0 ? (
@@ -532,6 +672,43 @@ export function CalendarScreen(props: {
           {confirmReset ? "Tap again to reset this template" : "Reset " + (kind === "weekday" ? "weekday" : "weekend") + " to default"}
         </button>
       </div>
+
+      {pick ? (
+        <>
+          <div className="backdrop nested" onClick={() => setPick(null)} />
+          <div className="sheet cal-sheet cal-pick" role="dialog" aria-label={"Blocks in " + pick.zone}>
+            <div className="handle" />
+            <div className="sheet-head">
+              <h2 className="sheet-title">{pick.zone === "desk" ? "Office" : pick.zone === "kitchen" ? "Kitchen" : pick.zone === "gym" ? "Gym" : pick.zone === "bed" ? "Bedroom" : "Living room"}</h2>
+              <button className="sheet-close" onClick={() => setPick(null)}>
+                Close
+              </button>
+            </div>
+            <div className="rows" style={{ overflow: "visible" }}>
+              {pick.list.map((b) => {
+                const d = displayOf(b);
+                const done = habitDone(day, b.habit);
+                return (
+                  <button
+                    key={b.id}
+                    className="row"
+                    onClick={() => {
+                      setPick(null);
+                      setEdit({ block: b });
+                    }}
+                  >
+                    <span className="row-label">
+                      {d.title}
+                      <span className="row-note">{[timeCol(b), d.note, done ? "Done" : ""].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <IcoChev />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      ) : null}
 
       {edit ? (
         <EditSheet
@@ -762,4 +939,4 @@ export const CAL_CSS = `
   .cal-screen, .cal-toast { animation: none !important; }
   .cal-sw::after, .cal-card, .cal-back, .cal-icon { transition: none !important; }
 }
-`;
+` + APT_CSS;

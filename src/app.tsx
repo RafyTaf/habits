@@ -4,7 +4,7 @@ import { WORKOUT_CSS, GymMenuSheet, DayPickerSheet, WorkoutScreen, loadSessions,
 import type { Session, Draft } from "./workout";
 import { FOOD_CSS, FoodScreen, loadFood, saveFood, loadPresets, savePresets, loadTargets, saveTargets } from "./food";
 import { CAL_CSS, CalendarScreen } from "./calendar";
-import { YART_CSS, YartBar, AchievementsScreen, loadYart, saveYart } from "./yart";
+import { YART_CSS, YartBar, AchievementsScreen, loadYart, saveYart, currentStreak, bestStreak } from "./yart";
 import type { YartState } from "./yart";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
@@ -2176,6 +2176,12 @@ function App() {
             setFood(true);
           }}
           onClose={() => setCal(false)}
+          yartStreak={currentStreak(yart.marks, todayKey)}
+          yartBest={bestStreak(yart.marks)}
+          onOpenYart={() => {
+            setCal(false);
+            setAch(true);
+          }}
         />
       ) : null}
 
