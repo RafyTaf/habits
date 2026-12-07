@@ -101,3 +101,93 @@ export const FX_CSS = `
 .fx-burst.calm { animation: fx-calm 900ms linear forwards; }
 @keyframes fx-calm { 0% { opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 `;
+
+/* ---- WebAudio synth (no samples, no music). Silent until the user has interacted. ---- */
+let touched = false;
+let actx: AudioContext | null = null;
+if (typeof window !== "undefined") {
+  const mark = () => {
+    touched = true;
+  };
+  window.addEventListener("pointerdown", mark, { capture: true, passive: true });
+  window.addEventListener("keydown", mark, { capture: true, passive: true });
+}
+export function hasInteracted(): boolean {
+  return touched;
+}
+function ctx(): AudioContext | null {
+  if (!touched) return null;
+  try {
+    if (!actx) {
+      const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AC) return null;
+      actx = new AC();
+    }
+    if (actx && actx.state === "suspended") void actx.resume();
+    return actx;
+  } catch {
+    return null;
+  }
+}
+function noise(c: AudioContext, secs: number): AudioBufferSourceNode {
+  const buf = c.createBuffer(1, Math.max(1, Math.floor(c.sampleRate * secs)), c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = c.createBufferSource();
+  s.buffer = buf;
+  return s;
+}
+export function sfx(kind: "whoosh" | "impact" | "chime"): void {
+  const c = ctx();
+  if (!c) return;
+  const t = c.currentTime;
+  const out = c.createGain();
+  out.connect(c.destination);
+  if (kind === "whoosh") {
+    const n = noise(c, 0.7);
+    const f = c.createBiquadFilter();
+    f.type = "bandpass";
+    f.Q.value = 1.2;
+    f.frequency.setValueAtTime(260, t);
+    f.frequency.exponentialRampToValueAtTime(2600, t + 0.45);
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(0.22, t + 0.25);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+    n.connect(f).connect(out);
+    n.start(t);
+    n.stop(t + 0.7);
+  } else if (kind === "impact") {
+    const o = c.createOscillator();
+    o.type = "sine";
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(38, t + 0.4);
+    out.gain.setValueAtTime(0.5, t);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(out);
+    o.start(t);
+    o.stop(t + 0.55);
+    const n = noise(c, 0.25);
+    const lp = c.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 1800;
+    const ng = c.createGain();
+    ng.gain.setValueAtTime(0.35, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    n.connect(lp).connect(ng).connect(c.destination);
+    n.start(t);
+    n.stop(t + 0.25);
+  } else {
+    [659.25, 987.77].forEach((hz, i) => {
+      const o = c.createOscillator();
+      o.type = "triangle";
+      o.frequency.value = hz;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t + i * 0.09);
+      g.gain.exponentialRampToValueAtTime(0.16, t + i * 0.09 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.09 + 0.7);
+      o.connect(g).connect(c.destination);
+      o.start(t + i * 0.09);
+      o.stop(t + i * 0.09 + 0.75);
+    });
+  }
+}

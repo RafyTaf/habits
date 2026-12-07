@@ -7,6 +7,7 @@ import { CAL_CSS, CalendarScreen } from "./calendar";
 import { YART_CSS, YartBar, AchievementsScreen, loadYart, saveYart, currentStreak, bestStreak } from "./yart";
 import { THEME_CSS } from "./theme";
 import { burst, initFx, FX_CSS } from "./fx";
+import { Cutscene, CUTSCENE_CSS, shouldPlayCutscene } from "./cutscene";
 import type { YartState } from "./yart";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
@@ -1504,6 +1505,7 @@ function App() {
   const [food, setFood] = useState(false);
   const [cal, setCal] = useState(false);
   const [ach, setAch] = useState(false);
+  const [intro, setIntro] = useState<{ replay: boolean } | null>(() => (shouldPlayCutscene() ? { replay: false } : null));
   const [yart, setYart] = useState<YartState>(() => loadYart());
   const [foodLog, setFoodLog] = useState<FoodLog>(() => loadFood());
   const [presets, setPresets] = useState<Preset[]>(() => loadPresets());
@@ -1960,8 +1962,8 @@ function App() {
   };
 
   return (
-    <div className="app">
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS}</style>
+    <div className="app" data-intro={intro ? "1" : undefined}>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -2096,6 +2098,8 @@ function App() {
           </div>
         </>
       ) : null}
+
+      {intro ? <Cutscene days={days as any} yart={yart} replay={intro.replay} onDone={() => setIntro(null)} /> : null}
 
       {showCele ? (
         <DayCompleteShow
@@ -2371,6 +2375,19 @@ function App() {
                     }}
                   >
                     Achievements
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+                <div className="extras-row">
+                  <button
+                    className="extras-item"
+                    role="menuitem"
+                    onClick={() => {
+                      closeExtras();
+                      setIntro({ replay: true });
+                    }}
+                  >
+                    Replay intro
                     <span aria-hidden="true">›</span>
                   </button>
                 </div>
