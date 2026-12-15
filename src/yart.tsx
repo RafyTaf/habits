@@ -27,15 +27,9 @@ export type YartState = {
   uses: Record<string, string[]>; // achievement id -> use dates
 };
 
-export const ACHIEVEMENTS: AchievementDef[] = [
-  {
-    id: "ryan-morning",
-    title: "Morning rip at Ryan's",
-    blurb: "The only sanctioned morning exception. Earn it with a lock streak, then use it at most once a week.",
-    unlockStreak: RYAN_UNLOCK_STREAK,
-    usesPerWeek: 1,
-  },
-];
+/* v23: the "Morning rip at Ryan's" reward was removed (it clashed with the 5:30 PM rule).
+   Any stored unlock/use history for it stays in habits-v2-yartlock untouched. */
+export const ACHIEVEMENTS: AchievementDef[] = [];
 
 function emptyState(): YartState {
   return { v: 1, marks: {}, unlocked: {}, uses: {} };
@@ -544,7 +538,7 @@ export function AchievementsScreen(props: {
           <p className="yt-hero-sub">Locked days come from the daily check-in. Past days can still be edited below.</p>
         </div>
 
-        <p className="yt-sec">Rewards</p>
+        {ACHIEVEMENTS.length ? <p className="yt-sec">Rewards</p> : null}
         {ACHIEVEMENTS.map((def) => (
           <AchievementCard key={def.id} def={def} state={props.state} todayKey={props.todayKey} onUse={() => useIt(def)} />
         ))}
