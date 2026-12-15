@@ -541,7 +541,7 @@ export function AchievementsScreen(props: {
             <p className="yt-poster-rec">Record bounty {bountyOf(best)}</p>
           </div>
           </div>
-          <p className="yt-hero-sub">Tap Locked at the top of each day when the box stays locked until unlock time.</p>
+          <p className="yt-hero-sub">Locked days come from the daily check-in. Past days can still be edited below.</p>
         </div>
 
         <p className="yt-sec">Rewards</p>

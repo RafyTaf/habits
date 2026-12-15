@@ -4,7 +4,7 @@ import { WORKOUT_CSS, GymMenuSheet, DayPickerSheet, WorkoutScreen, loadSessions,
 import type { Session, Draft } from "./workout";
 import { FOOD_CSS, FoodScreen, loadFood, saveFood, loadPresets, savePresets, loadTargets, saveTargets } from "./food";
 import { CAL_CSS, CalendarScreen } from "./calendar";
-import { YART_CSS, YartBar, AchievementsScreen, loadYart, saveYart, currentStreak, bestStreak } from "./yart";
+import { YART_CSS, AchievementsScreen, loadYart, saveYart, currentStreak, bestStreak } from "./yart";
 import { THEME_CSS } from "./theme";
 import { burst, initFx, FX_CSS } from "./fx";
 import { getSettings, motionReduced } from "./settings";
@@ -12,6 +12,7 @@ import { initSound, play } from "./sound";
 import { SettingsPanel, SETTINGS_CSS } from "./settings-ui";
 import { Cutscene, CUTSCENE_CSS, shouldPlayCutscene } from "./cutscene";
 import type { YartState } from "./yart";
+import { ChallengeLayer, CHALLENGE_CSS, challengeActive, etNow } from "./challenge";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
 /* =====================================================================
@@ -1508,7 +1509,9 @@ function App() {
   const [food, setFood] = useState(false);
   const [cal, setCal] = useState(false);
   const [ach, setAch] = useState(false);
-  const [intro, setIntro] = useState<{ replay: boolean } | null>(() => (shouldPlayCutscene() ? { replay: false } : null));
+  // 30-day challenge layer (locked screen / Day X of 30 / daily gate / finish). The morning intro waits behind it.
+  const [chalOpen, setChalOpen] = useState<boolean>(() => challengeActive());
+  const [intro, setIntro] = useState<{ replay: boolean } | null>(() => (!challengeActive() && shouldPlayCutscene() ? { replay: false } : null));
   const [yart, setYart] = useState<YartState>(() => loadYart());
   const [foodLog, setFoodLog] = useState<FoodLog>(() => loadFood());
   const [presets, setPresets] = useState<Preset[]>(() => loadPresets());
@@ -1560,6 +1563,20 @@ function App() {
   useEffect(() => savePresets(presets), [presets]);
   useEffect(() => saveTargets(targets), [targets]);
   useEffect(() => saveYart(yart), [yart]);
+
+  // challenge: if the app was left open overnight, bring the Day X splash and daily gate back
+  const chalDay = useRef(etNow().key);
+  useEffect(() => {
+    const onVis = (): void => {
+      if (document.visibilityState !== "visible") return;
+      const k = etNow().key;
+      if (k === chalDay.current) return;
+      chalDay.current = k;
+      if (challengeActive()) setChalOpen(true);
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   useEffect(() => {
     const t = window.setTimeout(() => setToday(new Date()), msUntilMidnight(new Date()) + 250);
@@ -1993,7 +2010,7 @@ function App() {
 
   return (
     <div className="app" data-intro={intro ? "1" : undefined}>
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS + SETTINGS_CSS}</style>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS + SETTINGS_CSS + CHALLENGE_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -2031,14 +2048,6 @@ function App() {
         </button>
       ) : null}
 
-      <YartBar
-        date={activeKey}
-        todayKey={todayKey}
-        past={viewingPast}
-        state={yart}
-        setState={setYart}
-        onOpen={() => setAch(true)}
-      />
 
       <button
         className={"hero pressable" + (isHabitDone(hero, day) ? " done" : "")}
@@ -2130,6 +2139,16 @@ function App() {
       ) : null}
 
       {intro ? <Cutscene days={days as any} yart={yart} replay={intro.replay} onDone={() => setIntro(null)} /> : null}
+
+      {chalOpen ? (
+        <ChallengeLayer
+          setYart={setYart}
+          onExit={() => {
+            setChalOpen(false);
+            if (shouldPlayCutscene()) setIntro({ replay: false });
+          }}
+        />
+      ) : null}
 
       {showCele ? (
         <DayCompleteShow
