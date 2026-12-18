@@ -21,7 +21,7 @@
     html, body, #root { margin: 0; padding: 0; min-height: 100%; min-height: 100dvh; background: #110609; }
     html { color-scheme: dark; }
   </style>
-  <!-- v24: unskippable opener video -->
+  <!-- v25: opener video, skip only by holding 5s -->
   <style>
     #intro-lock { position: fixed; inset: 0; z-index: 2147483000; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
     #intro-lock[hidden] { display: none !important; }
@@ -37,6 +37,10 @@
     #intro-lock .il-tap .il-play svg { margin-left: 5px; }
     #intro-lock .il-tap small { font: 500 14px/1 -apple-system, system-ui, sans-serif; color: rgba(255,255,255,0.75); }
     html.intro-locked, html.intro-locked body { overflow: hidden !important; height: 100%; }
+    #intro-lock .il-skip { position: absolute; z-index: 5; top: calc(env(safe-area-inset-top, 0px) + 12px); right: calc(env(safe-area-inset-right, 0px) + 14px); min-width: 118px; height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid rgba(255,255,255,0.35); background: rgba(0,0,0,0.45); color: rgba(255,255,255,0.9); font: 600 13px/1 -apple-system, system-ui, sans-serif; letter-spacing: 0.02em; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; -webkit-tap-highlight-color: transparent; }
+    #intro-lock .il-skip .il-skip-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255,255,255,0.38); pointer-events: none; }
+    #intro-lock .il-skip .il-skip-label { position: relative; z-index: 1; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    #intro-lock .il-skip.holding { border-color: rgba(255,255,255,0.8); }
   </style>
 </head>
 <body>
@@ -46,6 +50,10 @@
       <div class="il-bar"><i id="intro-lock-fill"></i></div>
       <div class="il-time" id="intro-lock-time"></div>
     </div>
+    <button type="button" class="il-skip" id="intro-lock-skip" aria-label="Hold 5 seconds to skip">
+      <span class="il-skip-fill" id="intro-lock-skip-fill"></span>
+      <span class="il-skip-label" id="intro-lock-skip-label">Hold 5s to skip</span>
+    </button>
     <button type="button" class="il-tap" id="intro-lock-tap" hidden>
       <span class="il-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="38" height="38"><path d="M8 5.5v13l11-6.5z" fill="#000"/></svg></span>
       <span id="intro-lock-tap-label">Tap to start</span>
@@ -53,8 +61,9 @@
     </button>
   </div>
   <script>
-  /* v24: unskippable opener video. Plays on every fresh load and every time the app comes back
-     from the background. No skip, no controls, no seeking forward; unlocks only on "ended". */
+  /* v25: opener video. Plays on every fresh load and every time the app comes back
+     from the background. No quick skip, no controls, no seeking forward; unlocks on "ended"
+     or when "Hold 5s to skip" is held continuously for 5 seconds. */
   (function () {
     var root = document.getElementById("intro-lock");
     var video = document.getElementById("intro-lock-video");
@@ -62,6 +71,9 @@
     var tapLabel = document.getElementById("intro-lock-tap-label");
     var fill = document.getElementById("intro-lock-fill");
     var timeEl = document.getElementById("intro-lock-time");
+    var skip = document.getElementById("intro-lock-skip");
+    var skipFill = document.getElementById("intro-lock-skip-fill");
+    var skipLabel = document.getElementById("intro-lock-skip-label");
     if (!root || !video) return;
 
     var active = true;        // overlay is up and the video has not finished
@@ -86,6 +98,8 @@
     }
     function unlock() {
       active = false; done = true;
+      resetHold();
+      
       pausedByHide = false;
       tap.hidden = true;
       root.hidden = true;
@@ -128,7 +142,79 @@
       }
     }
 
+    // --- v25: hold 5 seconds to skip ---
+    var HOLD_MS = 5000;
+    var holdStart = 0, holdRaf = 0, holdTimer = 0, holdPointer = null, holding = false;
+    function resetHold() {
+      holding = false; holdPointer = null;
+      if (holdRaf) { cancelAnimationFrame(holdRaf); holdRaf = 0; }
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
+      if (skip) { skip.classList.remove("holding"); skipFill.style.width = "0%"; skipLabel.textContent = "Hold 5s to skip"; }
+    }
+    function holdTick() {
+      if (!holding) return;
+      var el = performance.now() - holdStart;
+      var pct = Math.min(100, 100 * el / HOLD_MS);
+      skipFill.style.width = pct.toFixed(1) + "%";
+      var left = Math.max(1, Math.ceil((HOLD_MS - el) / 1000));
+      skipLabel.textContent = "Hold " + left + "s…";
+      if (el >= HOLD_MS) { completeHold(); return; }
+      holdRaf = requestAnimationFrame(holdTick);
+    }
+    function completeHold() {
+      if (!holding) return;
+      if (performance.now() - holdStart < HOLD_MS - 5) return;
+      resetHold();
+      if (active && !done) unlock(); // pauses the video and removes the overlay
+    }
+    function beginHold(id) {
+      if (!active || done || holding) return;
+      holding = true; holdPointer = id; holdStart = performance.now();
+      skip.classList.add("holding");
+      holdRaf = requestAnimationFrame(holdTick);
+      holdTimer = window.setTimeout(completeHold, HOLD_MS + 20); // fallback if rAF is throttled
+    }
+    function endHold(id) {
+      if (!holding) return;
+      if (id !== undefined && holdPointer !== null && id !== holdPointer) return;
+      if (performance.now() - holdStart >= HOLD_MS) { completeHold(); return; }
+      resetHold();
+    }
+    if (skip) {
+      skip.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+      if (window.PointerEvent) {
+        skip.addEventListener("pointerdown", function (e) {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          try { skip.setPointerCapture(e.pointerId); } catch (x) {}
+          beginHold(e.pointerId);
+        });
+        skip.addEventListener("pointerup", function (e) { endHold(e.pointerId); });
+        skip.addEventListener("pointercancel", function (e) { endHold(e.pointerId); });
+        // with pointer capture, pointerleave only fires if the finger/mouse slides off the pill
+        // dragged off the pill before 5s: cancel (checked by position, since pointer capture is on)
+        skip.addEventListener("pointermove", function (e) {
+          if (!holding || e.pointerId !== holdPointer) return;
+          var r = skip.getBoundingClientRect(), m = 12;
+          if (e.clientX < r.left - m || e.clientX > r.right + m || e.clientY < r.top - m || e.clientY > r.bottom + m) resetHold();
+        });
+        window.addEventListener("pointerup", function (e) { endHold(e.pointerId); });
+        window.addEventListener("pointercancel", function (e) { endHold(e.pointerId); });
+      } else {
+        skip.addEventListener("touchstart", function (e) { e.preventDefault(); beginHold("t"); }, { passive: false });
+        skip.addEventListener("touchend", function () { endHold("t"); });
+        skip.addEventListener("touchcancel", function () { endHold("t"); });
+        skip.addEventListener("mousedown", function (e) { if (e.button === 0) beginHold("m"); });
+        window.addEventListener("mouseup", function () { endHold("m"); });
+        skip.addEventListener("mouseleave", function () { endHold("m"); });
+      }
+      // keyboard fallback (desktop): hold Space/Enter
+      skip.addEventListener("keydown", function (e) { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); beginHold("k"); } });
+      skip.addEventListener("keyup", function (e) { if (e.key === " " || e.key === "Enter") endHold("k"); });
+    }
+
     function startFresh() {
+      resetHold();
       lock();
       maxWatched = 0;
       errors = 0;
@@ -211,6 +297,7 @@
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "hidden") {
         hiddenWhile = true;
+        resetHold();
         if (active && !done) {
           pausedByHide = true;
           try { video.pause(); } catch (e) {}
