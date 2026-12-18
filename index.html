@@ -21,8 +21,224 @@
     html, body, #root { margin: 0; padding: 0; min-height: 100%; min-height: 100dvh; background: #110609; }
     html { color-scheme: dark; }
   </style>
+  <!-- v24: unskippable opener video -->
+  <style>
+    #intro-lock { position: fixed; inset: 0; z-index: 2147483000; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+    #intro-lock[hidden] { display: none !important; }
+    #intro-lock video { width: 100%; height: 100%; object-fit: contain; background: #000; pointer-events: none; }
+    #intro-lock video::-webkit-media-controls, #intro-lock video::-webkit-media-controls-enclosure, #intro-lock video::-webkit-media-controls-start-playback-button { display: none !important; -webkit-appearance: none; }
+    #intro-lock .il-hud { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 18px calc(env(safe-area-inset-bottom, 0px) + 18px); pointer-events: none; }
+    #intro-lock .il-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.22); overflow: hidden; }
+    #intro-lock .il-bar > i { display: block; height: 100%; width: 0; background: #fff; border-radius: 2px; }
+    #intro-lock .il-time { margin-top: 8px; text-align: center; color: rgba(255,255,255,0.85); font: 600 15px/1 -apple-system, system-ui, sans-serif; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+    #intro-lock .il-tap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(0,0,0,0.45); border: 0; padding: 0; margin: 0; color: #fff; font: 700 22px/1 -apple-system, system-ui, sans-serif; letter-spacing: 0.02em; cursor: pointer; -webkit-appearance: none; appearance: none; }
+    #intro-lock .il-tap[hidden] { display: none !important; }
+    #intro-lock .il-tap .il-play { width: 84px; height: 84px; border-radius: 50%; background: rgba(255,255,255,0.92); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 30px rgba(0,0,0,0.5); }
+    #intro-lock .il-tap .il-play svg { margin-left: 5px; }
+    #intro-lock .il-tap small { font: 500 14px/1 -apple-system, system-ui, sans-serif; color: rgba(255,255,255,0.75); }
+    html.intro-locked, html.intro-locked body { overflow: hidden !important; height: 100%; }
+  </style>
 </head>
 <body>
+  <div id="intro-lock" role="dialog" aria-modal="true" aria-label="Intro video">
+    <video id="intro-lock-video" src="./intro.mp4" playsinline webkit-playsinline x-webkit-airplay="deny" disablepictureinpicture disableremoteplayback controlslist="nodownload nofullscreen noremoteplayback noplaybackrate" preload="auto"></video>
+    <div class="il-hud" aria-hidden="true">
+      <div class="il-bar"><i id="intro-lock-fill"></i></div>
+      <div class="il-time" id="intro-lock-time"></div>
+    </div>
+    <button type="button" class="il-tap" id="intro-lock-tap" hidden>
+      <span class="il-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="38" height="38"><path d="M8 5.5v13l11-6.5z" fill="#000"/></svg></span>
+      <span id="intro-lock-tap-label">Tap to start</span>
+      <small>Sound on</small>
+    </button>
+  </div>
+  <script>
+  /* v24: unskippable opener video. Plays on every fresh load and every time the app comes back
+     from the background. No skip, no controls, no seeking forward; unlocks only on "ended". */
+  (function () {
+    var root = document.getElementById("intro-lock");
+    var video = document.getElementById("intro-lock-video");
+    var tap = document.getElementById("intro-lock-tap");
+    var tapLabel = document.getElementById("intro-lock-tap-label");
+    var fill = document.getElementById("intro-lock-fill");
+    var timeEl = document.getElementById("intro-lock-time");
+    if (!root || !video) return;
+
+    var active = true;        // overlay is up and the video has not finished
+    var done = false;         // video finished during this showing
+    var hiddenWhile = false;  // page went hidden at some point
+    var pausedByHide = false; // we paused it because the app was backgrounded
+    var maxWatched = 0;
+    var errors = 0;
+    var DURATION_FALLBACK = 58.63;
+
+    video.controls = false;
+    video.removeAttribute("controls");
+    video.disablePictureInPicture = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.playsInline = true;
+
+    function lock() {
+      active = true; done = false;
+      root.hidden = false;
+      document.documentElement.classList.add("intro-locked");
+    }
+    function unlock() {
+      active = false; done = true;
+      pausedByHide = false;
+      tap.hidden = true;
+      root.hidden = true;
+      document.documentElement.classList.remove("intro-locked");
+      try { video.pause(); } catch (e) {}
+    }
+    function fmt(s) {
+      s = Math.max(0, Math.ceil(s));
+      var m = Math.floor(s / 60), r = s % 60;
+      return m + ":" + (r < 10 ? "0" : "") + r;
+    }
+    function dur() { var d = video.duration; return (d && isFinite(d) && d > 0) ? d : DURATION_FALLBACK; }
+    function updateHud() {
+      var d = dur(), t = Math.min(video.currentTime || 0, d);
+      fill.style.width = (100 * t / d).toFixed(2) + "%";
+      timeEl.textContent = fmt(d - t);
+    }
+    function showTap(label) {
+      if (!active || done) return;
+      tapLabel.textContent = label || "Tap to start";
+      tap.hidden = false;
+    }
+    function hideTap() { tap.hidden = true; }
+
+    function tryPlay(fromTap) {
+      if (!active || done) return;
+      if (document.visibilityState === "hidden") return;
+      video.muted = false;
+      video.defaultMuted = false;
+      video.volume = 1;
+      var p;
+      try { p = video.play(); } catch (e) { showTap(fromTap ? "Tap to start" : null); return; }
+      if (p && typeof p.then === "function") {
+        p.then(function () { hideTap(); }).catch(function (err) {
+          if (!active || done) return;
+          if (document.visibilityState === "hidden") return;
+          // Autoplay with sound blocked (or interrupted): require one tap, which starts it with sound.
+          showTap(video.currentTime > 0.2 ? "Tap to continue" : "Tap to start");
+        });
+      }
+    }
+
+    function startFresh() {
+      lock();
+      maxWatched = 0;
+      errors = 0;
+      hideTap();
+      try { video.pause(); } catch (e) {}
+      try { video.currentTime = 0; } catch (e) {}
+      if (video.error || video.networkState === 3) { try { video.load(); } catch (e) {} }
+      updateHud();
+      tryPlay(false);
+    }
+
+    // --- anti-seek: never allow jumping ahead of what has actually played ---
+    video.addEventListener("timeupdate", function () {
+      // normal playback advances in small steps; a big jump forward is a seek and gets undone
+      if (!video.seeking && video.currentTime > maxWatched) {
+        if (video.currentTime - maxWatched <= 2) maxWatched = video.currentTime;
+        else { try { video.currentTime = maxWatched; } catch (e) {} }
+      }
+      updateHud();
+    });
+    function clampSeek() {
+      if (video.currentTime > maxWatched + 0.5) {
+        try { video.currentTime = maxWatched; } catch (e) {}
+      }
+    }
+    video.addEventListener("seeking", clampSeek);
+    video.addEventListener("seeked", clampSeek);
+    video.addEventListener("ratechange", function () { if (video.playbackRate !== 1) video.playbackRate = 1; });
+    video.addEventListener("loadedmetadata", updateHud);
+    video.addEventListener("durationchange", updateHud);
+    video.addEventListener("playing", function () { hideTap(); });
+    video.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+    // If playback gets paused by the OS (not by us backgrounding), ask for a tap to continue.
+    video.addEventListener("pause", function () {
+      if (!active || done || video.ended) return;
+      if (pausedByHide || document.visibilityState === "hidden") return;
+      if (video.currentTime >= dur() - 0.3) return;
+      window.setTimeout(function () {
+        if (active && !done && video.paused && !video.ended && !pausedByHide && document.visibilityState !== "hidden") {
+          showTap(video.currentTime > 0.2 ? "Tap to continue" : "Tap to start");
+        }
+      }, 250);
+    });
+
+    video.addEventListener("ended", function () {
+      // only accept the end if it was actually watched through
+      if (maxWatched >= dur() - 1.5 || video.currentTime >= dur() - 1.5) unlock();
+      else { try { video.currentTime = maxWatched; } catch (e) {} tryPlay(false); }
+    });
+
+    video.addEventListener("error", function () {
+      errors++;
+      if (errors <= 3) {
+        window.setTimeout(function () {
+          if (!active || done) return;
+          try { video.load(); } catch (e) {}
+          try { video.currentTime = maxWatched; } catch (e) {}
+          showTap(maxWatched > 0.2 ? "Tap to continue" : "Tap to start");
+        }, 800);
+      } else {
+        // Video cannot load at all (e.g. fully offline with nothing cached): don't brick the app.
+        unlock();
+      }
+    });
+
+    tap.addEventListener("click", function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (video.error) { try { video.load(); } catch (x) {} }
+      tryPlay(true);
+    });
+
+    // Block touches/scroll/clicks from reaching the app underneath.
+    ["touchmove", "gesturestart", "wheel"].forEach(function (ev) {
+      root.addEventListener(ev, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    });
+    root.addEventListener("click", function (e) { if (e.target !== tap && !tap.contains(e.target)) { e.stopPropagation(); } });
+
+    // --- returning to the app ---
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") {
+        hiddenWhile = true;
+        if (active && !done) {
+          pausedByHide = true;
+          try { video.pause(); } catch (e) {}
+        }
+        return;
+      }
+      if (!hiddenWhile) return;
+      hiddenWhile = false;
+      if (active && !done) {
+        pausedByHide = false;
+        tryPlay(false); // resume; if blocked, the pause handler / rejection shows "Tap to continue"
+      } else {
+        startFresh();   // came back after finishing: play it again
+      }
+    });
+    window.addEventListener("pageshow", function (e) {
+      if (!e.persisted) return; // normal load handled below
+      if (active && !done) { pausedByHide = false; tryPlay(false); }
+      else startFresh();
+    });
+
+    // every fresh page load / app open
+    startFresh();
+
+    // debug/testing hook
+    window.__introLock = { isActive: function () { return active; }, maxWatched: function () { return maxWatched; } };
+  })();
+  </script>
   <div id="root"></div>
   <script src="./app.js"></script>
   <script>

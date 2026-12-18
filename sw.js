@@ -1,4 +1,4 @@
-const CACHE = "habits-v23";
+const CACHE = "habits-v24";
 const ASSETS = [
   "./",
   "./index.html",
@@ -40,6 +40,9 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  // v24: never intercept media or Range requests. iOS Safari needs real 206 partial
+  // responses to play <video>, and a cached 200 would break it.
+  if (event.request.headers.has("range") || /\.(mp4|m4a|mov|webm)(\?|$)/i.test(new URL(event.request.url).pathname)) return;
   event.respondWith(
     (async () => {
       try {
