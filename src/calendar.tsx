@@ -42,7 +42,7 @@ export const SEED_WEEKDAY: CalBlock[] = [
   { id: "wd-lunch", time: "12:30", label: "Lunch: Costco chicken", note: "Log in Food", habit: "lunch" },
   { id: "wd-clockout", time: "16:15", approx: true, label: "Clock out" },
   { id: "wd-gym", time: "17:00", label: "Gym", note: "Today's workout", habit: "gym" },
-  { id: "wd-cart", time: "18:00", label: "Cart unlocks", note: "Locked until then, no exceptions" },
+  { id: "wd-cart", time: "18:30", label: "Cart unlocks", note: "Locked until then, no exceptions" },
   { id: "wd-dinner", time: "18:30", label: "Dinner", note: "Log in Food · protein shake if short on protein", habit: "dinner" },
   { id: "wd-evening", time: null, period: "evening", anchor: "19:30", label: "Hit 8–10k steps", note: "No night snacks", habit: "steps" },
   { id: "wd-lockbox", time: null, anchor: "22:00", label: "Lock the cart box before bed" },
@@ -50,7 +50,7 @@ export const SEED_WEEKDAY: CalBlock[] = [
 
 export const SEED_WEEKEND: CalBlock[] = [
   { id: "we-morning", time: null, period: "morning", anchor: "08:00", label: "Sober morning", note: "Eat, get outside / golf" },
-  { id: "we-cart", time: "12:00", label: "Earliest cart unlock", note: "Decided the night before · 6 PM if no plans" },
+  { id: "we-cart", time: "12:00", label: "Earliest cart unlock", note: "Decided the night before · 6:30 PM if no plans" },
   { id: "we-active", time: null, anchor: "15:00", label: "Stay active", note: "Log food", habit: "food" },
   { id: "we-night", time: null, period: "night", anchor: "21:00", label: "Set tomorrow’s unlock time", note: "Lock the box" },
 ];
@@ -90,6 +90,14 @@ function readBlock(x: any, i: number): CalBlock | null {
   if (validTime(x.anchor)) block.anchor = x.anchor;
   return block;
 }
+/* v26: the cart-lock rule moved to 6:30 PM. A saved calendar that still has the old
+   default 6:00 PM cart blocks is moved to 6:30 PM; anything Raphael edited himself is left alone. */
+function moveOldCartTime(b: CalBlock): CalBlock {
+  if (b.id === "wd-cart" && b.time === "18:00" && b.label === "Cart unlocks") return { ...b, time: "18:30" };
+  if (b.id === "we-cart" && b.note === "Decided the night before · 6 PM if no plans")
+    return { ...b, note: "Decided the night before · 6:30 PM if no plans" };
+  return b;
+}
 export function loadCalendar(): CalTemplates {
   try {
     const raw = localStorage.getItem(KEY_CAL);
@@ -98,8 +106,8 @@ export function loadCalendar(): CalTemplates {
     const wd = Array.isArray(p && p.weekday) ? p.weekday.map(readBlock).filter(Boolean) as CalBlock[] : [];
     const we = Array.isArray(p && p.weekend) ? p.weekend.map(readBlock).filter(Boolean) as CalBlock[] : [];
     return {
-      weekday: wd.length ? wd : SEED_WEEKDAY.map(cloneBlock),
-      weekend: we.length ? we : SEED_WEEKEND.map(cloneBlock),
+      weekday: wd.length ? wd.map(moveOldCartTime) : SEED_WEEKDAY.map(cloneBlock),
+      weekend: we.length ? we.map(moveOldCartTime) : SEED_WEEKEND.map(cloneBlock),
     };
   } catch {
     return cloneTemplates(SEED);

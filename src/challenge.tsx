@@ -20,11 +20,11 @@ export const CH_START_KEY = "2026-12-26"; // Day 1
 export const CH_END_KEY = "2027-01-24"; // Day 30
 export const CH_DAYS = 30;
 const START_MS = Date.UTC(2026, 11, 26, 5, 0, 0); // Dec 26 12:00 AM ET (EST = UTC-5)
-const CUTOFF_MIN = 17 * 60 + 30; // 5:30 PM ET
-// "No smoking before 5:30 PM?" can only honestly be answered once 5:30 PM has passed.
+const CUTOFF_MIN = 18 * 60 + 30; // 6:30 PM ET (moved from 5:30 PM in v26)
+// "No smoking before 6:30 PM?" can only honestly be answered once 6:30 PM has passed.
 const NOSMOKE_WAITS_FOR_CUTOFF = true;
 
-export type ChallengeDay = { lock: boolean; nosmoke: boolean; lockAt?: number; nosmokeAt?: number };
+export type ChallengeDay = { lock: boolean; nosmoke: boolean; lockAt?: number; nosmokeAt?: number; workout?: boolean; workoutAt?: number };
 export type ChallengeState = { v: 1; days: Record<string, ChallengeDay>; doneSeen: boolean };
 export type Phase = "before" | "during" | "after";
 
@@ -60,6 +60,11 @@ function shiftKey(k: string, n: number): string {
   const d = new Date(keyMs(k) + n * 86400000);
   return d.toISOString().slice(0, 10);
 }
+/** v26: workout check-in is Monday-Friday only, by the ET day key. */
+export function isWorkoutDay(k: string): boolean {
+  const dow = new Date(keyMs(k)).getUTCDay();
+  return dow >= 1 && dow <= 5;
+}
 function labelDate(k: string, long = false): string {
   return new Date(keyMs(k) + 12 * 3600000).toLocaleDateString("en-US", {
     timeZone: "UTC",
@@ -85,6 +90,9 @@ export function loadChallenge(): ChallengeState {
       const d: ChallengeDay = { lock: !!src[k].lock, nosmoke: !!src[k].nosmoke };
       if (typeof src[k].lockAt === "number") d.lockAt = src[k].lockAt;
       if (typeof src[k].nosmokeAt === "number") d.nosmokeAt = src[k].nosmokeAt;
+      // v26: optional "Did you work out?" check-in. Older saves simply don't have it.
+      if (src[k].workout === true) d.workout = true;
+      if (typeof src[k].workoutAt === "number") d.workoutAt = src[k].workoutAt;
       days[k] = d;
     });
     return { v: 1, days, doneSeen: !!(p && p.doneSeen) };
@@ -148,6 +156,15 @@ function Dots({ state, today }: { state: ChallengeState; today: string }) {
   );
 }
 
+function Dumbbell({ size = 24 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+      <path d="M7 12h10" />
+      <path d="M5 8v8M3 9.5v5M19 8v8M21 9.5v5" />
+    </svg>
+  );
+}
+
 type Stage = "locked" | "splash" | "gate" | "done";
 
 export function ChallengeLayer(props: {
@@ -161,7 +178,7 @@ export function ChallengeLayer(props: {
     const ph = phaseOf();
     return ph === "before" ? "locked" : ph === "during" ? "splash" : "done";
   });
-  const [ask, setAsk] = useState<"lock" | "nosmoke" | null>(null);
+  const [ask, setAsk] = useState<"lock" | "nosmoke" | "workout" | null>(null);
   const exited = useRef(false);
 
   useEffect(() => {
@@ -229,6 +246,19 @@ export function ChallengeLayer(props: {
     }
   };
 
+  const confirmWorkout = (): void => {
+    const at = Date.now();
+    update((s) => {
+      const cur = s.days[key] || { lock: false, nosmoke: false };
+      if (cur.workout) return s; // one-way: never undone
+      const next: ChallengeDay = { ...cur, workout: true, workoutAt: at };
+      return { ...s, days: { ...s.days, [key]: next } };
+    });
+    play("chime");
+    burst("GAINS!");
+    buzz(18);
+    setAsk(null);
+  };
   const finishDone = (): void => {
     update((s) => ({ ...s, doneSeen: true }));
     exit();
@@ -254,7 +284,7 @@ export function ChallengeLayer(props: {
           </span>
           <h1 className="ch-big">Locked</h1>
           <p className="ch-line">30-day challenge starts Dec 26.</p>
-          <p className="ch-line sub">Weed locked and no smoking till 5:30 PM daily.</p>
+          <p className="ch-line sub">Weed locked and no smoking till 6:30 PM daily.</p>
           <div className="ch-count" role="timer" aria-label="Time until the challenge starts">
             {parts.map((x) => (
               <div className="ch-tile" key={x[1]}>
@@ -374,6 +404,68 @@ export function ChallengeLayer(props: {
       </div>
     );
   };
+  // v26: third, smaller check-in. Weekdays only; weekends are rest days. Never affects the challenge.
+  const workoutCard = () => {
+    if (!isWorkoutDay(key)) {
+      return (
+        <div className="ch-card mini rest" data-workout="rest">
+          <div className="ch-card-top">
+            <span className="ch-card-ico">
+              <Dumbbell />
+            </span>
+            <div className="ch-card-t">
+              <h2>Rest day</h2>
+              <p>No workout check on weekends.</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    const on = !!rec.workout;
+    const asking = ask === "workout";
+    return (
+      <div className={"ch-card mini" + (on ? " on" : "") + (asking ? " ask" : "")} data-workout={on ? "done" : "open"}>
+        <div className="ch-card-top">
+          <span className="ch-card-ico">
+            <Dumbbell />
+          </span>
+          <div className="ch-card-t">
+            <h2>Did you work out?</h2>
+            <p>{on ? "Done for today." : "Weekdays. Any time today."}</p>
+          </div>
+          <button
+            className={"ch-switch" + (on ? " on" : "")}
+            role="switch"
+            aria-checked={on}
+            aria-label="Did you work out?"
+            disabled={on}
+            data-nosfx=""
+            onClick={() => {
+              if (on) return;
+              play("toggle");
+              setAsk(asking ? null : "workout");
+            }}
+          >
+            <i />
+          </button>
+        </div>
+        {asking ? (
+          <div className="ch-ask" role="alertdialog" aria-label="Are you sure?">
+            <b>Are you sure?</b>
+            <span>Can't be undone today.</span>
+            <div className="ch-ask-btns">
+              <button className="ch-yes" onClick={confirmWorkout} data-nosfx="">
+                Yes
+              </button>
+              <button className="ch-no" onClick={() => setAsk(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
   const both = rec.lock && rec.nosmoke;
   return (
     <div className="ch-root ch-gate" role="dialog" aria-label="Daily check-in">
@@ -388,14 +480,15 @@ export function ChallengeLayer(props: {
         </div>
         <Dots state={st} today={key} />
         <div className="ch-cards">
-          {row("lock", "Did you lock the Yart?", rec.lock, true, "Locked till 5:30 PM.")}
+          {row("lock", "Did you lock the Yart?", rec.lock, true, "Locked till 6:30 PM.")}
           {row(
             "nosmoke",
-            "No smoking before 5:30 PM?",
+            "No smoking before 6:30 PM?",
             rec.nosmoke,
             nosmokeOpen,
-            nosmokeOpen ? "Not a single one." : "Answer after 5:30 PM."
+            nosmokeOpen ? "Not a single one." : "Answer after 6:30 PM."
           )}
+          {workoutCard()}
         </div>
         <p className={"ch-foot" + (both ? " ok" : "")}>{both ? "Day locked. 💪" : "One tap each. No undo."}</p>
         <button className="ch-link" onClick={exit}>
@@ -495,6 +588,31 @@ export const CHALLENGE_CSS = `
 .ch-foot { margin: 22px 0 0; font-size: 15px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--text-3, #A98583); }
 .ch-foot.ok { color: var(--gold, #FFC83D); }
 .ch-gate .ch-link { margin-top: auto; }
+/* v26: smaller, secondary workout card (or rest-day note) */
+.ch-card.mini { padding: 11px 14px; border-radius: 16px; border-width: 2.5px; box-shadow: 3px 4px 0 rgba(179,6,27,.55); }
+.ch-card.mini .ch-card-top { gap: 12px; }
+.ch-card.mini .ch-card-ico { width: 40px; height: 40px; border-radius: 11px; border-width: 2px; }
+.ch-card.mini .ch-card-t h2 { font-size: 18px; }
+.ch-card.mini .ch-card-t p { font-size: 13px; margin-top: 3px; }
+.ch-card.mini .ch-switch { width: 60px; height: 34px; border-width: 2.5px; }
+.ch-card.mini .ch-switch i { top: 3px; left: 3px; width: 23px; height: 23px; border-width: 2px; }
+.ch-card.mini .ch-switch.on i { left: 28px; }
+.ch-card.mini .ch-ask { margin-top: 10px; padding: 10px 12px; }
+.ch-card.rest { opacity: .7; border-style: dashed; }
 @media (max-height: 700px) { .ch-daynum { font-size: 190px; } .ch-big { font-size: 72px; } .ch-cards { margin-top: 16px; gap: 12px; } }
+@media (max-height: 700px) { .ch-gate .ch-col.top { padding-top: calc(env(safe-area-inset-top, 0px) + 22px); } .ch-gate .ch-dots { margin-top: 14px; } .ch-gate .ch-foot { margin-top: 14px; } }
+/* v26: on short phones, tighten the gate a little while an "Are you sure?" box is open so nothing is cut off */
+@media (max-height: 700px) {
+  .ch-gate:has(.ch-ask) .ch-col.top { padding-top: calc(env(safe-area-inset-top, 0px) + 14px); }
+  .ch-gate:has(.ch-ask) .ch-dots { margin-top: 10px; }
+  .ch-gate:has(.ch-ask) .ch-cards { margin-top: 12px; gap: 10px; }
+  .ch-gate:has(.ch-ask) .ch-card:not(.mini) { padding: 14px 16px; }
+  .ch-gate:has(.ch-ask) .ch-card.mini { padding: 9px 14px; }
+  .ch-gate:has(.ch-ask) .ch-ask { margin-top: 10px; padding: 10px 12px; }
+  .ch-gate:has(.ch-ask) .ch-ask-btns { margin-top: 6px; }
+  .ch-gate:has(.ch-ask) .ch-ask-btns button { height: 40px; }
+  .ch-gate:has(.ch-ask) .ch-foot { margin-top: 10px; }
+  .ch-gate:has(.ch-ask) .ch-link { padding-top: 6px; padding-bottom: 6px; }
+}
 @media (prefers-reduced-motion: reduce) { .ch-root, .ch-rays, .ch-lockico, .ch-daynum, .ch-of, .ch-date, .ch-ask { animation: none !important; } }
 `;
