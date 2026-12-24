@@ -13,6 +13,7 @@ import { SettingsPanel, SETTINGS_CSS } from "./settings-ui";
 import { Cutscene, CUTSCENE_CSS, shouldPlayCutscene } from "./cutscene";
 import type { YartState } from "./yart";
 import { ChallengeLayer, CHALLENGE_CSS, challengeActive, etNow } from "./challenge";
+import { ProgressPhotoLayer, PHOTO_CSS } from "./photo";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
 /* =====================================================================
@@ -2010,7 +2011,7 @@ function App() {
 
   return (
     <div className="app" data-intro={intro ? "1" : undefined}>
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS + SETTINGS_CSS + CHALLENGE_CSS}</style>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS + SETTINGS_CSS + CHALLENGE_CSS + PHOTO_CSS}</style>
       <header className={"header" + (showCele ? " cele-front" : "")}>
         <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
         <h1 className="title">{titleLabel}</h1>
@@ -2139,6 +2140,8 @@ function App() {
       ) : null}
 
       {intro ? <Cutscene days={days as any} yart={yart} replay={intro.replay} onDone={() => setIntro(null)} /> : null}
+
+      <ProgressPhotoLayer />
 
       {chalOpen ? (
         <ChallengeLayer

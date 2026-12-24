@@ -165,6 +165,14 @@ function Dumbbell({ size = 24 }: { size?: number }) {
   );
 }
 
+function ppPending(): boolean {
+  return document.documentElement.hasAttribute("data-pp-pending") || !!document.querySelector(".pp-root");
+}
+function introShowing(): boolean {
+  const el = document.getElementById("intro-lock");
+  return !!el && !el.hidden;
+}
+
 type Stage = "locked" | "splash" | "gate" | "done";
 
 export function ChallengeLayer(props: {
@@ -193,13 +201,47 @@ export function ChallengeLayer(props: {
     if (stage === "locked" && phase === "during") setStage("splash");
   }, [stage, phase]);
 
+  // v27: the "Day X of 30" splash waits (and restarts) until the opener video has ended and the
+  // progress photo screen has been passed, so the order is: video, photo, Day X of 30, check-in.
+  const [hold, setHold] = useState<boolean>(() => introShowing() || ppPending());
+  useEffect(() => {
+    const root = document.getElementById("intro-lock");
+    const app = document.getElementById("root");
+    const check = (): void => {
+      const intro = introShowing();
+      const photo = ppPending();
+      if (intro) setStage((st) => (st === "gate" ? "splash" : st));
+      setHold(intro || photo);
+    };
+    const obs: MutationObserver[] = [];
+    if (root) {
+      const mo = new MutationObserver(check);
+      mo.observe(root, { attributes: true, attributeFilter: ["hidden"] });
+      obs.push(mo);
+    }
+    if (app) {
+      const mo = new MutationObserver(check);
+      mo.observe(app, { childList: true, subtree: true });
+      obs.push(mo);
+    }
+    const mh = new MutationObserver(check);
+    mh.observe(document.documentElement, { attributes: true, attributeFilter: ["data-pp-pending"] });
+    obs.push(mh);
+    window.addEventListener("habits-intro-ended", check);
+    check();
+    return () => {
+      window.removeEventListener("habits-intro-ended", check);
+      obs.forEach((o) => o.disconnect());
+    };
+  }, []);
+
   // splash: auto-advance, tap to skip
   useEffect(() => {
-    if (stage !== "splash") return;
+    if (stage !== "splash" || hold) return;
     play("slam");
     const t = window.setTimeout(() => setStage("gate"), reduced ? 900 : 2100);
     return () => window.clearTimeout(t);
-  }, [stage, reduced]);
+  }, [stage, reduced, hold]);
 
   const exit = (): void => {
     if (exited.current) return;
