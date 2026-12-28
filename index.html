@@ -21,7 +21,8 @@
     html, body, #root { margin: 0; padding: 0; min-height: 100%; min-height: 100dvh; background: #110609; }
     html { color-scheme: dark; }
   </style>
-  <!-- v27: progress photo screen after the opener video (Dec 26 on), stored only on this device -->
+  <!-- v28: 30-day challenge Day 1 moved to Dec 28, 2026 (Day 30 = Jan 26, 2027) -->
+  <!-- v27: progress photo screen after the opener video (challenge Day 1 on), stored only on this device -->
   <!-- v26: workout check-in on the 30-day challenge gate -->
   <!-- v25: opener video, skip only by holding 5s -->
   <style>
@@ -106,9 +107,9 @@
       tap.hidden = true;
       root.hidden = true;
       document.documentElement.classList.remove("intro-locked");
-      // v27: from Dec 26, 2026 12:00 AM ET, the progress photo screen comes next.
+      // v27: from Dec 28, 2026 12:00 AM ET, the progress photo screen comes next.
       // Mark it pending now so the "Day X of 30" splash waits for it.
-      try { if (Date.now() >= 1798261200000) document.documentElement.setAttribute("data-pp-pending", "1"); } catch (e) {}
+      try { if (Date.now() >= 1798434000000) document.documentElement.setAttribute("data-pp-pending", "1"); } catch (e) {}
       try { window.dispatchEvent(new Event("habits-intro-ended")); } catch (e) {}
       try { video.pause(); } catch (e) {}
     }

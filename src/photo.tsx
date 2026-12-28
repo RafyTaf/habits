@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 
 /* =====================================================================
    v27: progress photo screen. Shown after the opener video ends, from
-   Dec 26, 2026 (ET) on. Photos are stored ONLY on this device, in
+   Dec 28, 2026 (ET) on (v28: moved with the challenge start). Photos are stored ONLY on this device, in
    IndexedDB ("habits-photos"). Nothing is ever uploaded or sent anywhere,
    and no other part of the app reads this database.
    ===================================================================== */
 
-const START_MS = Date.UTC(2026, 11, 26, 5, 0, 0); // Dec 26 12:00 AM ET
+const START_MS = Date.UTC(2026, 11, 28, 5, 0, 0); // Dec 28 12:00 AM ET
 const DB_NAME = "habits-photos";
 const STORE = "progress";
 const MAX_EDGE = 1600;
@@ -169,7 +169,7 @@ export function ProgressPhotoLayer() {
   const showRef = useRef(false);
   showRef.current = show;
 
-  // open after every opener-video showing, from Dec 26 on
+  // open after every opener-video showing, from Dec 28 on
   useEffect(() => {
     const root = document.getElementById("intro-lock");
     const maybeOpen = (): void => {

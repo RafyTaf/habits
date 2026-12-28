@@ -16,10 +16,10 @@ import type { YartState } from "./yart";
 
 export const KEY_CHALLENGE = "habits-v2-challenge30";
 const ET = "America/New_York";
-export const CH_START_KEY = "2026-12-26"; // Day 1
-export const CH_END_KEY = "2027-01-24"; // Day 30
+export const CH_START_KEY = "2026-12-28"; // Day 1 (v28: moved from the earlier start)
+export const CH_END_KEY = "2027-01-26"; // Day 30 (v28: moved from the earlier end)
 export const CH_DAYS = 30;
-const START_MS = Date.UTC(2026, 11, 26, 5, 0, 0); // Dec 26 12:00 AM ET (EST = UTC-5)
+const START_MS = Date.UTC(2026, 11, 28, 5, 0, 0); // Dec 28 12:00 AM ET (EST = UTC-5)
 const CUTOFF_MIN = 18 * 60 + 30; // 6:30 PM ET (moved from 5:30 PM in v26)
 // "No smoking before 6:30 PM?" can only honestly be answered once 6:30 PM has passed.
 const NOSMOKE_WAITS_FOR_CUTOFF = true;
@@ -325,7 +325,7 @@ export function ChallengeLayer(props: {
             <Padlock size={92} />
           </span>
           <h1 className="ch-big">Locked</h1>
-          <p className="ch-line">30-day challenge starts Dec 26.</p>
+          <p className="ch-line">30-day challenge starts Dec 28.</p>
           <p className="ch-line sub">Weed locked and no smoking till 6:30 PM daily.</p>
           <div className="ch-count" role="timer" aria-label="Time until the challenge starts">
             {parts.map((x) => (
