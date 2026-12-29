@@ -24,7 +24,19 @@ const CUTOFF_MIN = 18 * 60 + 30; // 6:30 PM ET (moved from 5:30 PM in v26)
 // "No smoking before 6:30 PM?" can only honestly be answered once 6:30 PM has passed.
 const NOSMOKE_WAITS_FOR_CUTOFF = true;
 
-export type ChallengeDay = { lock: boolean; nosmoke: boolean; lockAt?: number; nosmokeAt?: number; workout?: boolean; workoutAt?: number };
+export type ChallengeDay = {
+  lock: boolean;
+  nosmoke: boolean;
+  lockAt?: number;
+  nosmokeAt?: number;
+  workout?: boolean;
+  workoutAt?: number;
+  // v29: past days can be filled in later. "No" answers are stored separately so a day can be
+  // marked as answered without counting as locked / clean. Older saves simply don't have these.
+  lockNo?: boolean;
+  nosmokeNo?: boolean;
+  workoutNo?: boolean;
+};
 export type ChallengeState = { v: 1; days: Record<string, ChallengeDay>; doneSeen: boolean };
 export type Phase = "before" | "during" | "after";
 
@@ -65,6 +77,72 @@ export function isWorkoutDay(k: string): boolean {
   const dow = new Date(keyMs(k)).getUTCDay();
   return dow >= 1 && dow <= 5;
 }
+/* ---------- v29: backfill helpers ---------- */
+export type Answer = "yes" | "no" | null;
+export function lockAnswer(d?: ChallengeDay): Answer {
+  if (!d) return null;
+  return d.lock ? "yes" : d.lockNo ? "no" : null;
+}
+export function nosmokeAnswer(d?: ChallengeDay): Answer {
+  if (!d) return null;
+  return d.nosmoke ? "yes" : d.nosmokeNo ? "no" : null;
+}
+export function workoutAnswer(d?: ChallengeDay): Answer {
+  if (!d) return null;
+  return d.workout ? "yes" : d.workoutNo ? "no" : null;
+}
+/** A past challenge day is "answered" once both main check-ins have a Yes or a No. */
+export function isPastDayAnswered(d?: ChallengeDay): boolean {
+  return lockAnswer(d) !== null && nosmokeAnswer(d) !== null;
+}
+/** Last challenge day that can be viewed/edited: today, capped at Day 30, never before Day 1. */
+export function lastEditableKey(today: string): string {
+  return today > CH_END_KEY ? CH_END_KEY : today;
+}
+/** Earlier challenge days (Day 1 .. before today) whose check-ins are still blank, oldest first. */
+export function missedDays(state: ChallengeState, today: string): string[] {
+  const out: string[] = [];
+  const last = lastEditableKey(today);
+  for (let k = CH_START_KEY; k < today && k <= last; k = shiftKey(k, 1)) {
+    if (!isPastDayAnswered(state.days[k])) out.push(k);
+  }
+  return out;
+}
+/** Clamp a viewed day to [Day 1, last editable day]. Future days are never reachable. */
+export function clampViewKey(k: string, today: string): string {
+  const last = lastEditableKey(today);
+  if (last < CH_START_KEY) return CH_START_KEY;
+  if (k < CH_START_KEY) return CH_START_KEY;
+  if (k > last) return last;
+  return k;
+}
+/** Pure: set a Yes/No answer on one check-in of a past day. */
+export function withPastAnswer(s: ChallengeState, k: string, which: "lock" | "nosmoke" | "workout", yes: boolean, at: number): ChallengeState {
+  const cur: ChallengeDay = s.days[k] || { lock: false, nosmoke: false };
+  const next: ChallengeDay = { ...cur };
+  if (which === "lock") {
+    next.lock = yes;
+    if (yes) delete next.lockNo;
+    else next.lockNo = true;
+    next.lockAt = at;
+  } else if (which === "nosmoke") {
+    next.nosmoke = yes;
+    if (yes) delete next.nosmokeNo;
+    else next.nosmokeNo = true;
+    next.nosmokeAt = at;
+  } else {
+    if (yes) {
+      next.workout = true;
+      delete next.workoutNo;
+    } else {
+      delete next.workout;
+      next.workoutNo = true;
+    }
+    next.workoutAt = at;
+  }
+  return { ...s, days: { ...s.days, [k]: next } };
+}
+
 function labelDate(k: string, long = false): string {
   return new Date(keyMs(k) + 12 * 3600000).toLocaleDateString("en-US", {
     timeZone: "UTC",
@@ -93,6 +171,10 @@ export function loadChallenge(): ChallengeState {
       // v26: optional "Did you work out?" check-in. Older saves simply don't have it.
       if (src[k].workout === true) d.workout = true;
       if (typeof src[k].workoutAt === "number") d.workoutAt = src[k].workoutAt;
+      // v29: explicit "No" answers on backfilled past days
+      if (src[k].lockNo === true && !d.lock) d.lockNo = true;
+      if (src[k].nosmokeNo === true && !d.nosmoke) d.nosmokeNo = true;
+      if (src[k].workoutNo === true && !d.workout) d.workoutNo = true;
       days[k] = d;
     });
     return { v: 1, days, doneSeen: !!(p && p.doneSeen) };
@@ -133,7 +215,7 @@ function Padlock({ open = false, size = 56 }: { open?: boolean; size?: number })
     </svg>
   );
 }
-function Dots({ state, today }: { state: ChallengeState; today: string }) {
+function Dots({ state, today, view, onPick }: { state: ChallengeState; today: string; view?: string; onPick?: (k: string) => void }) {
   const items = [];
   for (let i = 0; i < CH_DAYS; i++) {
     const k = shiftKey(CH_START_KEY, i);
@@ -147,10 +229,17 @@ function Dots({ state, today }: { state: ChallengeState; today: string }) {
     else if (some) cls += " part";
     else cls += " miss";
     if (k === today && both) cls += " ok";
-    items.push(<i key={k} className={cls} />);
+    // v29: a past day answered "No" on both is still answered, so it isn't shown as a blank
+    if (k < today && !both && isPastDayAnswered(d)) cls += " answered";
+    if (view && k === view && k !== today) cls += " view";
+    if (onPick && k >= CH_START_KEY && k <= lastEditableKey(today)) {
+      items.push(
+        <button key={k} type="button" className={cls + " pick"} aria-label={"Day " + (i + 1)} data-nosfx="" onClick={() => onPick(k)} />
+      );
+    } else items.push(<i key={k} className={cls} />);
   }
   return (
-    <div className="ch-dots" aria-hidden="true">
+    <div className="ch-dots" aria-hidden={onPick ? undefined : "true"}>
       {items}
     </div>
   );
@@ -187,6 +276,10 @@ export function ChallengeLayer(props: {
     return ph === "before" ? "locked" : ph === "during" ? "splash" : "done";
   });
   const [ask, setAsk] = useState<"lock" | "nosmoke" | "workout" | null>(null);
+  // v29: which day the gate is showing (null = today), and a pending Yes/No answer on a past day
+  const [viewKey, setViewKey] = useState<string | null>(null);
+  const [pastAsk, setPastAsk] = useState<{ which: "lock" | "nosmoke" | "workout"; yes: boolean } | null>(null);
+  const landed = useRef(false);
   const exited = useRef(false);
 
   useEffect(() => {
@@ -256,9 +349,63 @@ export function ChallengeLayer(props: {
 
   const key = et.key;
   const dayNo = challengeDay(key);
-  const rec: ChallengeDay = st.days[key] || { lock: false, nosmoke: false };
+  // v29: missed earlier days, and the day currently shown on the gate
+  const missed = missedDays(st, key);
+  const shown = viewKey ? clampViewKey(viewKey, key) : key;
+  const viewingPast = shown !== key;
+  const rec: ChallengeDay = st.days[shown] || { lock: false, nosmoke: false };
   const afterCutoff = et.minutes >= CUTOFF_MIN;
-  const nosmokeOpen = !NOSMOKE_WAITS_FOR_CUTOFF || afterCutoff;
+  const nosmokeOpen = viewingPast ? shown < key : !NOSMOKE_WAITS_FOR_CUTOFF || afterCutoff;
+
+  // v29: on open, if an earlier challenge day is still blank, land on the oldest blank day
+  // (with the banner offering today's view) instead of silently rolling over to today.
+  useEffect(() => {
+    if (stage !== "gate" || landed.current) return;
+    landed.current = true;
+    const m = missedDays(loadChallenge(), etNow().key);
+    if (m.length) setViewKey(m[0]);
+  }, [stage]);
+  // a new ET day while the gate is open: go back to showing today
+  const lastKey = useRef(key);
+  useEffect(() => {
+    if (lastKey.current === key) return;
+    lastKey.current = key;
+    setViewKey(null);
+    setPastAsk(null);
+    setAsk(null);
+  }, [key]);
+
+  const goTo = (k: string): void => {
+    const c = clampViewKey(k, key);
+    setViewKey(c === key ? null : c);
+    setPastAsk(null);
+    setAsk(null);
+    play("toggle");
+  };
+
+  const answerPast = (which: "lock" | "nosmoke" | "workout", yes: boolean): void => {
+    const target = shown;
+    if (!(target >= CH_START_KEY && target < key && target <= CH_END_KEY)) return; // past challenge days only
+    const at = Date.now();
+    const before = loadChallenge().days[target];
+    const wasLockYes = !!(before && before.lock);
+    update((s) => withPastAnswer(s, target, which, yes, at));
+    if (which === "lock") {
+      // keep the Lock the Yart streak and achievements in step with the backfilled day
+      if (yes) props.setYart((y) => setMark(y, target, "locked", key));
+      else if (wasLockYes) props.setYart((y) => (y.marks[target] === "locked" ? setMark(y, target, null, key) : y));
+    }
+    play(which === "lock" && yes ? "lock" : "chime");
+    buzz(18);
+    setPastAsk(null);
+    const d = withPastAnswer(loadChallenge(), target, which, yes, at).days[target];
+    if (which !== "workout" && d.lock && d.nosmoke) {
+      window.setTimeout(() => {
+        play("fanfare");
+        burst("DAY LOCKED!", { big: true, center: true });
+      }, 350);
+    }
+  };
 
   const confirm = (which: "lock" | "nosmoke"): void => {
     const at = Date.now();
@@ -509,18 +656,158 @@ export function ChallengeLayer(props: {
     );
   };
   const both = rec.lock && rec.nosmoke;
+
+  // v29: a check-in card for a past day, answerable Yes or No and changeable later
+  const pastRow = (which: "lock" | "nosmoke" | "workout", title: string, ans: Answer, yesText: string, noText: string, mini = false) => {
+    const asking = pastAsk && pastAsk.which === which ? pastAsk : null;
+    const pick = (yes: boolean): void => {
+      if ((yes && ans === "yes") || (!yes && ans === "no")) return;
+      play("toggle");
+      setPastAsk(asking && asking.yes === yes ? null : { which, yes });
+    };
+    return (
+      <div
+        className={"ch-card past" + (mini ? " mini" : "") + (ans === "yes" ? " on" : "") + (ans === "no" ? " no" : "") + (asking ? " ask" : "")}
+        data-past={which}
+        data-answer={ans || "blank"}
+        key={which}
+      >
+        <div className="ch-card-top">
+          <span className="ch-card-ico">{mini ? <Dumbbell /> : <Padlock open={ans !== "yes" && which === "lock"} size={mini ? 24 : 30} />}</span>
+          <div className="ch-card-t">
+            <h2>{title}</h2>
+            <p>{ans === "yes" ? yesText : ans === "no" ? noText : "Not answered yet."}</p>
+          </div>
+          <div className="ch-yn" role="group" aria-label={title}>
+            <button className={"ch-yn-btn yes" + (ans === "yes" ? " sel" : "")} aria-pressed={ans === "yes"} data-nosfx="" onClick={() => pick(true)}>
+              Yes
+            </button>
+            <button className={"ch-yn-btn no" + (ans === "no" ? " sel" : "")} aria-pressed={ans === "no"} data-nosfx="" onClick={() => pick(false)}>
+              No
+            </button>
+          </div>
+        </div>
+        {asking ? (
+          <div className="ch-ask" role="alertdialog" aria-label="Are you sure?">
+            <b>Are you sure?</b>
+            <span>
+              {asking.yes ? "Yes" : "No"} for {labelDate(shown)}. You can change it later.
+            </span>
+            <div className="ch-ask-btns">
+              <button className="ch-yes" onClick={() => answerPast(which, asking.yes)} data-nosfx="">
+                Yes
+              </button>
+              <button className="ch-no" onClick={() => setPastAsk(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+  const pastWorkout = () => {
+    if (!isWorkoutDay(shown)) {
+      return (
+        <div className="ch-card mini rest" data-workout="rest">
+          <div className="ch-card-top">
+            <span className="ch-card-ico">
+              <Dumbbell />
+            </span>
+            <div className="ch-card-t">
+              <h2>Rest day</h2>
+              <p>No workout check on weekends.</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return pastRow("workout", "Did you work out?", workoutAnswer(rec), "Worked out.", "No workout.", true);
+  };
+
+  const shownNo = challengeDay(shown);
+  const canPrev = shown > CH_START_KEY;
+  const canNext = shown < key && shown < CH_END_KEY;
+  const oldest = missed.length ? missed[0] : null;
+  const pastAnswered = isPastDayAnswered(rec);
+  const nextMissed = missed.find((k) => k !== shown) || null;
+
+  const banner = oldest ? (
+    <div className="ch-missed" role="status" data-missed={missed.length}>
+      <span className="ch-missed-t">
+        {missed.length === 1
+          ? "You missed " + labelDate(oldest) + " (Day " + challengeDay(oldest) + ")"
+          : "You missed " + missed.length + " days. Oldest: " + labelDate(oldest) + " (Day " + challengeDay(oldest) + ")"}
+      </span>
+      {shown === oldest ? (
+        <span className="ch-missed-sub">Fill it in below.</span>
+      ) : (
+        <button className="ch-missed-btn" data-nosfx="" onClick={() => goTo(oldest)}>
+          Fill it in
+        </button>
+      )}
+    </div>
+  ) : null;
+
+  const nav = (
+    <div className="ch-nav">
+      <button className="ch-navbtn" aria-label="Previous day" disabled={!canPrev} data-nosfx="" onClick={() => canPrev && goTo(shiftKey(shown, -1))}>
+        ‹
+      </button>
+      <div className="ch-head">
+        <span className="ch-cap sm">
+          Day {shownNo} of {CH_DAYS}
+        </span>
+        <span className="ch-headdate">
+          {labelDate(shown, true)}
+          {viewingPast ? <em className="ch-pasttag">Past day</em> : null}
+        </span>
+      </div>
+      <button className="ch-navbtn" aria-label="Next day" disabled={!canNext} data-nosfx="" onClick={() => canNext && goTo(shiftKey(shown, 1))}>
+        ›
+      </button>
+    </div>
+  );
+
+  if (viewingPast) {
+    return (
+      <div className="ch-root ch-gate ch-pastview" role="dialog" aria-label={"Check-in for " + labelDate(shown)}>
+        <div className="ch-bg" />
+        <div className="ch-web" />
+        <div className="ch-col top">
+          {banner}
+          {nav}
+          <Dots state={st} today={key} view={shown} onPick={goTo} />
+          <div className="ch-cards">
+            {pastRow("lock", "Did you lock the Yart?", lockAnswer(rec), "Locked in for this day.", "Not locked this day.")}
+            {pastRow("nosmoke", "No smoking before 6:30 PM?", nosmokeAnswer(rec), "Not a single one.", "Smoked before 6:30 PM.")}
+            {pastWorkout()}
+          </div>
+          <p className={"ch-foot" + (both ? " ok" : "")}>{both ? "Day locked. 💪" : pastAnswered ? "Filled in." : "Tap Yes or No for each."}</p>
+          {nextMissed ? (
+            <button className="ch-today" data-nosfx="" onClick={() => goTo(nextMissed)}>
+              Next blank day: {labelDate(nextMissed)}
+            </button>
+          ) : null}
+          <button className="ch-today" data-nosfx="" onClick={() => goTo(key)}>
+            Back to today
+          </button>
+          <button className="ch-link" onClick={exit}>
+            Continue to app
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="ch-root ch-gate" role="dialog" aria-label="Daily check-in">
       <div className="ch-bg" />
       <div className="ch-web" />
       <div className="ch-col top">
-        <div className="ch-head">
-          <span className="ch-cap sm">
-            Day {dayNo} of {CH_DAYS}
-          </span>
-          <span className="ch-headdate">{labelDate(key, true)}</span>
-        </div>
-        <Dots state={st} today={key} />
+        {banner}
+        {nav}
+        <Dots state={st} today={key} view={shown} onPick={goTo} />
         <div className="ch-cards">
           {row("lock", "Did you lock the Yart?", rec.lock, true, "Locked till 6:30 PM.")}
           {row(
@@ -657,4 +944,32 @@ export const CHALLENGE_CSS = `
   .ch-gate:has(.ch-ask) .ch-link { padding-top: 6px; padding-bottom: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .ch-root, .ch-rays, .ch-lockico, .ch-daynum, .ch-of, .ch-date, .ch-ask { animation: none !important; } }
+
+/* v29: go back to earlier challenge days and fill in blanks */
+.ch-gate { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.ch-gate .ch-col.top { height: auto; min-height: 100%; }
+.ch-nav { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; }
+.ch-nav .ch-head { flex: 1; min-width: 0; }
+.ch-navbtn { flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; background: #0a0103; color: var(--gold, #FFC83D); border: 2.5px solid var(--gold, #FFC83D); box-shadow: 2px 3px 0 #B3061B; font-family: var(--font-impact, "Bangers"); font-size: 30px; line-height: 1; padding: 0 0 4px; }
+.ch-navbtn:disabled { opacity: .45; box-shadow: none; border-color: rgba(255,255,255,.3); color: rgba(255,255,255,.5); }
+.ch-pasttag { display: inline-block; margin-left: 8px; padding: 1px 7px 2px; border-radius: 6px; background: #B3061B; color: #fff; font-style: normal; font-size: 11px; letter-spacing: .12em; }
+.ch-missed { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; margin: 0 0 14px; padding: 9px 10px 9px 14px; border-radius: 14px; background: #0a0103; border: 2.5px solid var(--gold, #FFC83D); box-shadow: 3px 3px 0 #B3061B; text-align: left; }
+.ch-missed-t { flex: 1; font-size: 15px; font-weight: 600; letter-spacing: .03em; color: #fff; line-height: 1.2; }
+.ch-missed-sub { flex-shrink: 0; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--gold, #FFC83D); }
+.ch-missed-btn { flex-shrink: 0; height: 36px; padding: 0 14px; border-radius: 10px; background: var(--gold, #FFC83D); color: #0a0103; border: 2.5px solid #0a0103; font-family: var(--font-impact, "Bangers"); font-size: 18px; letter-spacing: .1em; text-transform: uppercase; }
+.ch-dot.pick { padding: 0; margin: 0; cursor: pointer; -webkit-appearance: none; appearance: none; background-color: transparent; }
+.ch-dot.pick.ok { background-color: var(--gold, #FFC83D); }
+.ch-dot.pick.part { background-color: rgba(255,200,61,.35); }
+.ch-dot.pick.miss { background-color: rgba(0,0,0,.35); }
+.ch-dot.answered { border-style: dashed; border-color: rgba(255,255,255,.55); }
+.ch-dot.view { border-color: #fff; box-shadow: 0 0 0 2px var(--gold, #FFC83D); }
+.ch-yn { flex-shrink: 0; display: flex; gap: 6px; }
+.ch-yn-btn { width: 46px; height: 38px; border-radius: 10px; background: #0a0103; color: #fff; border: 2.5px solid rgba(255,255,255,.35); font-family: var(--font-impact, "Bangers"); font-size: 18px; letter-spacing: .08em; text-transform: uppercase; padding: 0; }
+.ch-card.mini .ch-yn-btn { width: 42px; height: 32px; font-size: 16px; }
+.ch-yn-btn.yes.sel { background: #E10600; border-color: var(--gold, #FFC83D); color: var(--gold, #FFC83D); }
+.ch-yn-btn.no.sel { background: #fff; border-color: #0a0103; color: #0a0103; }
+.ch-card.past.no { border-color: rgba(255,255,255,.4); }
+.ch-today { margin-top: 12px; height: 42px; padding: 0 22px; border-radius: 12px; background: #0a0103; color: var(--gold, #FFC83D); border: 2.5px solid var(--gold, #FFC83D); box-shadow: 2px 3px 0 #B3061B; font-family: var(--font-impact, "Bangers"); font-size: 19px; letter-spacing: .1em; text-transform: uppercase; }
+.ch-pastview .ch-cards { margin-top: 18px; }
+@media (max-height: 700px) { .ch-missed { margin-bottom: 10px; padding-top: 7px; padding-bottom: 7px; } .ch-pastview .ch-cards { margin-top: 12px; } }
 `;
