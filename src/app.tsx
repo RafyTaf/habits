@@ -12,7 +12,7 @@ import { initSound, play } from "./sound";
 import { SettingsPanel, SETTINGS_CSS } from "./settings-ui";
 import { Cutscene, CUTSCENE_CSS, shouldPlayCutscene } from "./cutscene";
 import type { YartState } from "./yart";
-import { ChallengeLayer, CHALLENGE_CSS, challengeActive, etNow } from "./challenge";
+import { StarHome, STAR_CSS, etNow } from "./star";
 import { ProgressPhotoLayer, PHOTO_CSS } from "./photo";
 import type { FoodLog, FoodEntry, Preset, Targets } from "./food";
 
@@ -1510,9 +1510,7 @@ function App() {
   const [food, setFood] = useState(false);
   const [cal, setCal] = useState(false);
   const [ach, setAch] = useState(false);
-  // 30-day challenge layer (locked screen / Day X of 30 / daily gate / finish). The morning intro waits behind it.
-  const [chalOpen, setChalOpen] = useState<boolean>(() => challengeActive());
-  const [intro, setIntro] = useState<{ replay: boolean } | null>(() => (!challengeActive() && shouldPlayCutscene() ? { replay: false } : null));
+  const [intro, setIntro] = useState<{ replay: boolean } | null>(null);
   const [yart, setYart] = useState<YartState>(() => loadYart());
   const [foodLog, setFoodLog] = useState<FoodLog>(() => loadFood());
   const [presets, setPresets] = useState<Preset[]>(() => loadPresets());
@@ -1573,7 +1571,7 @@ function App() {
       const k = etNow().key;
       if (k === chalDay.current) return;
       chalDay.current = k;
-      if (challengeActive()) setChalOpen(true);
+      // StarHome handles day rollover natively
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
@@ -2011,93 +2009,18 @@ function App() {
 
   return (
     <div className="app" data-intro={intro ? "1" : undefined}>
-      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS + SETTINGS_CSS + CHALLENGE_CSS + PHOTO_CSS}</style>
-      <header className={"header" + (showCele ? " cele-front" : "")}>
-        <p className="kicker">{viewingPast ? "Past day" : "Habits"}</p>
-        <h1 className="title">{titleLabel}</h1>
-        <p className="date">{dateLabel}</p>
-        <div className={"earn-chip-wrap" + (showCele ? " front" : "")}>
-          <button
-            ref={chipRef}
-            className={
-              "earn-chip pressable" +
-              (sheet === "earn" || sheet === "goal" || sheet === "spend" ? " open" : "") +
-              (celebrate ? " pop boom" : "")
-            }
-            onClick={() => {
-              if (showCele || sheet === "confirm") return;
-              setSheet("earn");
-            }}
-            aria-label={"Earnings, " + money(chipHold !== null ? chipHold : pot.available) + " available"}
-          >
-            <p className="earn-k">Earnings</p>
-            <p className="earn-amt">
-              <CountUp value={chipHold !== null ? chipHold : pot.available} />
-            </p>
-          </button>
-          {celebrate ? <EarnBurst /> : null}
-        </div>
-        <button className="icon-btn" aria-label="Settings" onClick={() => { if (showCele || sheet === "confirm") return; setSheet("menu"); }}>
-          <IconGear />
-        </button>
-      </header>
+      <style>{CSS + WORKOUT_CSS + FOOD_CSS + CAL_CSS + YART_CSS + THEME_CSS + FX_CSS + CUTSCENE_CSS + SETTINGS_CSS + STAR_CSS + PHOTO_CSS}</style>
 
-      {viewingPast ? (
-        <button className="back-day pressable" onClick={() => setViewKey(null)}>
-          Back to today
-          <span>{isDayEarned(day, confirmed[activeKey]) ? "+$10 earned" : habitsDoneCount(day) + " of 5 done"}</span>
-        </button>
-      ) : null}
-
-
-      <button
-        className={"hero pressable" + (isHabitDone(hero, day) ? " done" : "")}
-        style={cardStyle(hero, isHabitDone(hero, day))}
-        onClick={() => onCardClick(hero)}
-        onPointerDown={() => startHold(hero)}
-        onPointerUp={clearHold}
-        onPointerLeave={clearHold}
-        onPointerCancel={clearHold}
-        onContextMenu={(e) => e.preventDefault()}
-        aria-pressed={isHabitDone(hero, day)}
-      >
-        <span className="hero-glow" style={{ background: COLORS[hero].accent }} />
-        {cardInner(hero, true)}
-      </button>
-
-      <div className="grid">
-        {gridIds.map((id) => (
-          <button
-            key={id}
-            className={"tile pressable" + (isHabitDone(id, day) ? " done" : "")}
-            style={cardStyle(id, isHabitDone(id, day))}
-            onClick={() => onCardClick(id)}
-            onPointerDown={() => startHold(id)}
-            onPointerUp={clearHold}
-            onPointerLeave={clearHold}
-            onPointerCancel={clearHold}
-            onContextMenu={(e) => e.preventDefault()}
-            aria-pressed={isHabitDone(id, day)}
-            aria-label={LABELS[id]}
-          >
-            {cardInner(id, false)}
-          </button>
-        ))}
-      </div>
-
-      <button
-        className={"extras-fab pressable" + (sheet === "links" ? " open" : "")}
-        aria-label="Extras"
-        aria-expanded={sheet === "links"}
-        onClick={toggleExtras}
-      >
-        <IconSpark size={22} />
-      </button>
-
-      <button className="fab" aria-label={(viewingPast ? "This day's tasks, " : "Today's tasks, ") + openTasks + " open"} onClick={() => setSheet("tasks")}>
-        <IconList size={24} />
-        {openTasks > 0 ? <span className="badge">{openTasks > 9 ? "9+" : openTasks}</span> : null}
-      </button>
+      <StarHome
+        setYart={setYart}
+        openTasks={openTasks}
+        onOpenWorkouts={() => setSheet("gym")}
+        onOpenFood={() => setFood(true)}
+        onOpenCalendar={() => setCal(true)}
+        onOpenTasks={() => setSheet("tasks")}
+        onOpenSettings={() => setSheet("menu")}
+        onOpenAchievements={() => setAch(true)}
+      />
 
       {sheet === "cook" ||
       sheet === "hygiene" ||
@@ -2143,15 +2066,7 @@ function App() {
 
       <ProgressPhotoLayer />
 
-      {chalOpen ? (
-        <ChallengeLayer
-          setYart={setYart}
-          onExit={() => {
-            setChalOpen(false);
-            if (shouldPlayCutscene()) setIntro({ replay: false });
-          }}
-        />
-      ) : null}
+      
 
       {showCele ? (
         <DayCompleteShow
@@ -2478,10 +2393,17 @@ function App() {
             </button>
           </div>
           <div className="rows">
-            <button className="row" onClick={() => setSheet("hero")}>
+            <button className="row" onClick={() => { setSheet(null); setAch(true); }}>
               <span className="row-label">
-                Change emphasis
-                <span className="row-note">Choose which habit sits on top</span>
+                Yart &amp; Streaks
+                <span className="row-note">Lock the Yart streak history</span>
+              </span>
+              <IconChevron />
+            </button>
+            <button className="row" onClick={() => setSheet("links")}>
+              <span className="row-label">
+                Saved Links
+                <span className="row-note">Quick shortcuts</span>
               </span>
               <IconChevron />
             </button>

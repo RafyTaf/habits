@@ -461,4 +461,54 @@ html.rm .yt-spark { display: none; }
 @keyframes yt-lk-word { 0% { opacity: .2; transform: translateX(-6px) scale(.8); } 100% { opacity: 1; transform: none; } }
 html.rm .yt-lockbtn.snap, html.rm .yt-lockbtn.snap * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .yt-lockbtn.snap, .yt-lockbtn.snap * { animation: none !important; } }
+
+/* === v30 Celestial Obsidian & Starlight Gold Re-Theme === */
+:root {
+  --bg: #070914 !important;
+  --bg-elev: #0E1326 !important;
+  --card: #11172D !important;
+  --card-2: #18203D !important;
+  --line: rgba(255, 255, 255, .1) !important;
+  --line-strong: rgba(255, 214, 120, .32) !important;
+  --text: #F7F5EE !important;
+  --text-2: #B8C2DC !important;
+  --text-3: #7A86A8 !important;
+  --red: #F06464 !important;
+  --crimson: #1E2848 !important;
+  --accent: #FFD166 !important;
+  --gold: #FFD166 !important;
+  --ink: #070914 !important;
+  --deep: #C98A1A !important;
+  --green: #4ADE80 !important;
+  --shadow: 0 18px 44px rgba(0, 0, 0, .55) !important;
+  --font-display: "Oswald", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  --font-impact: "Oswald", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  --dots: none !important;
+  --web: none !important;
+}
+html, body, #root {
+  background: #070914 !important;
+  background-image: none !important;
+  color: #F7F5EE !important;
+}
+.app { padding: 0 !important; max-width: none !important; }
+.app::after { display: none !important; content: none !important; }
+button:not(:disabled):active { scale: .97 !important; }
+.st-node:not(:disabled):active { scale: 1 !important; }
+.sheet, .fd-screen, .wk-screen, .cal-screen, .yt-screen {
+  background: #0B1022 !important;
+  border-color: rgba(255, 214, 120, .2) !important;
+  color: #F7F5EE !important;
+}
+.sheet-title, .fd-title, .wk-title, .cal-title, .yt-title {
+  font-family: var(--font-display) !important;
+  text-shadow: none !important;
+  -webkit-text-stroke: 0 !important;
+  color: #FFFDF7 !important;
+}
+.row, .fd-card, .wk-card, .cal-card, .yt-card {
+  background: rgba(20, 28, 56, .78) !important;
+  border-color: rgba(255, 255, 255, .1) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35) !important;
+}
 `;
