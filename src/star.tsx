@@ -7,6 +7,7 @@ import type { YartState } from "./yart";
 
 /* =====================================================================
    v30: Celestial Star Habits Screen & 30-Day Period (Jan 1 – Jan 30, 2027)
+   v31: 30-day period moved to Jan 2 – Jan 31, 2027 (Day 1 = Sat Jan 2, Day 30 = Sun Jan 31)
    - Brand-new storage key ("habits-v3-star30") so old Dec data stays
      untouched in localStorage and never shows in the new period's counts.
    - Five star points: Gym, Pray, Brush Teeth, Cook, Yart Locked.
@@ -21,10 +22,10 @@ import type { YartState } from "./yart";
 
 export const KEY_STAR = "habits-v3-star30";
 const ET = "America/New_York";
-export const STAR_START_KEY = "2027-01-01"; // Day 1: Friday, Jan 1, 2027
-export const STAR_END_KEY = "2027-01-30";   // Day 30: Saturday, Jan 30, 2027
+export const STAR_START_KEY = "2027-01-02"; // Day 1: Saturday, Jan 2, 2027 (v31)
+export const STAR_END_KEY = "2027-01-31";   // Day 30: Sunday, Jan 31, 2027 (v31)
 export const STAR_DAYS = 30;
-export const STAR_START_MS = Date.UTC(2027, 0, 1, 5, 0, 0); // Jan 1, 2027 12:00 AM ET (EST = UTC-5)
+export const STAR_START_MS = Date.UTC(2027, 0, 2, 5, 0, 0); // Jan 2, 2027 12:00 AM ET (EST = UTC-5) (v31)
 export const HOLD_MS = 3000;
 
 export type StarHabitId = "gym" | "pray" | "brush" | "cook" | "yart";
@@ -380,7 +381,7 @@ export function StarHome(props: {
   const [now, setNow] = useState<Date>(() => new Date());
   const [state, setState] = useState<StarState>(() => loadStarState());
 
-  // Overlay stage: "countdown" (before Jan 1), "splash" (Day X of 30 on open), "done" (after Day 30), "main"
+  // Overlay stage: "countdown" (before Jan 2), "splash" (Day X of 30 on open), "done" (after Day 30), "main"
   const [overlay, setOverlay] = useState<"countdown" | "splash" | "done" | "main">(() => {
     const ph = phaseOf();
     if (ph === "before") return "countdown";
@@ -448,7 +449,7 @@ export function StarHome(props: {
     return () => obs.forEach((o) => o.disconnect());
   }, []);
 
-  // Auto-advance countdown when midnight Jan 1 arrives while app is open
+  // Auto-advance countdown when midnight Jan 2 arrives while app is open
   useEffect(() => {
     if (overlay === "countdown" && phase === "during") setOverlay("splash");
   }, [overlay, phase]);
@@ -473,7 +474,7 @@ export function StarHome(props: {
     }
   }, [todayKey, now]);
 
-  // Missed days in the new 30-day period (Jan 1 .. yesterday)
+  // Missed days in the new 30-day period (Jan 2 .. yesterday)
   const missed = useMemo(() => missedDays(state, todayKey), [state, todayKey]);
 
   // Never skip past an unanswered earlier day on first landing
@@ -485,7 +486,7 @@ export function StarHome(props: {
 
   // Determine which day key is currently shown
   const shownKey = useMemo(() => {
-    if (isPreview) return todayKey; // Dec 31 preview uses its own key outside Jan 1–30
+    if (isPreview) return todayKey; // pre-start preview (Dec 31 / Jan 1) uses its own key outside Jan 2–31
     if (viewKey && viewKey >= STAR_START_KEY && viewKey <= lastEditableKey(todayKey)) return viewKey;
     return phase === "after" ? STAR_END_KEY : todayKey;
   }, [isPreview, viewKey, todayKey, phase]);
@@ -635,7 +636,7 @@ export function StarHome(props: {
     play("tap");
   };
 
-  /* ---------- Overlay 1: Countdown before Jan 1, 2027 ---------- */
+  /* ---------- Overlay 1: Countdown before Jan 2, 2027 ---------- */
   if (overlay === "countdown") {
     const ms = Math.max(0, STAR_START_MS - now.getTime());
     const s = Math.floor(ms / 1000);
@@ -646,7 +647,7 @@ export function StarHome(props: {
       [p2(s % 60), "sec"],
     ];
     return (
-      <div className="st-root st-overlay" role="dialog" aria-label="New period starts Jan 1">
+      <div className="st-root st-overlay" role="dialog" aria-label="New period starts Jan 2">
         <div className="st-sky" />
         <div className="st-stars-bg" />
         <div className="st-ov-col">
@@ -671,9 +672,9 @@ export function StarHome(props: {
             </svg>
           </div>
           <span className="st-badge">Fresh Start · 30 Days</span>
-          <h1 className="st-ov-title">Starts Jan 1</h1>
+          <h1 className="st-ov-title">Starts Jan 2</h1>
           <p className="st-ov-sub">Five daily points. Light the star every day.</p>
-          <div className="st-count" role="timer" aria-label="Time until Jan 1">
+          <div className="st-count" role="timer" aria-label="Time until Jan 2">
             {parts.map(([val, unit]) => (
               <div className="st-tile" key={unit}>
                 <b>{val}</b>
@@ -770,7 +771,7 @@ export function StarHome(props: {
             <span className="st-brand-star" aria-hidden="true">✦</span>
             <div>
               <p className="st-kicker">
-                {isPreview ? "Preview · Resets Jan 1" : viewingPast ? "Past Day · Backfill" : `Day ${Math.min(STAR_DAYS, Math.max(1, dayNo))} of ${STAR_DAYS}`}
+                {isPreview ? "Preview · Resets Jan 2" : viewingPast ? "Past Day · Backfill" : `Day ${Math.min(STAR_DAYS, Math.max(1, dayNo))} of ${STAR_DAYS}`}
               </p>
               <h1 className="st-date-title">{labelDate(shownKey, true)}</h1>
             </div>

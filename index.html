@@ -21,6 +21,7 @@
     html, body, #root { margin: 0; padding: 0; min-height: 100%; min-height: 100dvh; background: #070914; }
     html { color-scheme: dark; }
   </style>
+  <!-- v31: 30-day star period moved to Jan 2-31, 2027 (Day 1 = Sat Jan 2); progress photos start Jan 2 -->
   <!-- v30: Celestial Star main screen redesign, 5 hold-to-fill points, fresh 30-day period Jan 1-30, 2027 -->
   <!-- v29: go back to earlier challenge days and fill in missed check-ins -->
   <!-- v28: 30-day challenge Day 1 moved to Dec 28, 2026 (Day 30 = Jan 26, 2027) -->
@@ -110,8 +111,9 @@
       root.hidden = true;
       document.documentElement.classList.remove("intro-locked");
       // v27: from Dec 28, 2026 12:00 AM ET, the progress photo screen comes next.
+      // v31: moved to Jan 2, 2027 12:00 AM ET, with the new star period start.
       // Mark it pending now so the "Day X of 30" splash waits for it.
-      try { if (Date.now() >= 1798434000000) document.documentElement.setAttribute("data-pp-pending", "1"); } catch (e) {}
+      try { if (Date.now() >= 1798866000000) document.documentElement.setAttribute("data-pp-pending", "1"); } catch (e) {}
       try { window.dispatchEvent(new Event("habits-intro-ended")); } catch (e) {}
       try { video.pause(); } catch (e) {}
     }

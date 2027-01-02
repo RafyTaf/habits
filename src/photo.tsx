@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
    and no other part of the app reads this database.
    ===================================================================== */
 
-const START_MS = Date.UTC(2027, 0, 1, 5, 0, 0); // Jan 1, 2027 12:00 AM ET (v30)
+const START_MS = Date.UTC(2027, 0, 2, 5, 0, 0); // Jan 2, 2027 12:00 AM ET (v31: moved with the star period start)
 const DB_NAME = "habits-photos";
 const STORE = "progress";
 const MAX_EDGE = 1600;
